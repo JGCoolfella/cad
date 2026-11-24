@@ -4926,3 +4926,29 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
        (Binaryen, Apache-2.0, not shipped; licence in `THIRD_PARTY.md` then) for the renderer
        and engine modules, kept only if it measurably shrinks them without changing a test.
     3. Hover picks in the browser at 5–7 ms: accepted.
+- 2026-11-24 **`native:assembly` rename flake: cause found and fixed** (branch
+  `claude/intelligent-babbage-69bbef`, not merged).
+  - **Cause.** The tree's rename box committed only in `onBlur`; Enter called
+    `input.blur()`. Chromium dispatches no `blur` event while the page lacks focus
+    (`document.hasFocus()` false): `activeElement` moves to `<body>`, `onBlur` never runs,
+    the name stays `arm<1>` and `app.renaming` stays set (so later checks fail too, and
+    G1e's new assembly showed an input in its `i3` row, textContent "▸"). Instrumented runs on
+    WebView2 158.0.4370.33: rename failed in every run with `hasFocus: false`, passed with
+    `true`. Check-run windows are created without being activated, and since WebView2 158 the
+    page often has no focus then (157.0.4341.60 is still installed beside it; not compared).
+  - **Users.** Not affected in practice: typing into the box needs page focus, and with it
+    Enter's `blur()` does fire `blur`. Part features' rename (`FeatureTree.tsx`) had the same
+    pattern.
+  - **Fix.** `src/ui/renameBox.ts`: Enter commits and Escape cancels directly; each box ends
+    once (a `blur` after Enter or Escape does nothing). Used by `AssemblyTree.tsx` and
+    `FeatureTree.tsx`. `renameBox.test.ts` models Chromium's unfocused `blur()`; 3 of its 4
+    tests failed on the old behaviour.
+  - **Verified.** Instrumented runs with `hasFocus: false` now rename (3/3). 15 loop runs of
+    `assembly.js`: no rename failure, 10 passed; the other 5 failed earlier in section 1, a
+    separate flake: "drag: the arm turned about the pin" (4×, 27.8–37.6° or 339° instead of
+    77.7°) and "pick: hover a face of the pin instance" (1×, the plate's face). Not
+    understood yet: the solver reaches the target, the view animation ends in time
+    (instrumented), and 6 later runs passed the drag. Suspect: the check reads the arm before
+    queued `asm_drag` replies arrive under load (the script does not wait for
+    `!a.asm.isDragging`). vitest 153/153 and typecheck pass; cargo test, clippy and the
+    other native scripts not run yet.
