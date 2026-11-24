@@ -160,7 +160,9 @@ export class App {
   kernelReady = false;
   result: RebuildResult | null = null;
   previewResult: RebuildResult | null = null;
+  /** A rebuild is on its way (any of several started one after another). */
   rebuilding = false;
+  private rebuildsInFlight = 0;
   dirty = false;
   fileHandle: FileSystemFileHandle | null = null;
   /** A part opened through the native file dialog: its path (Save writes there). */
@@ -437,6 +439,7 @@ export class App {
     this.runEquations();
     this.kernel.quality = Number(this.docProp("iq.shaded") ?? 3);
     if (this.kernel instanceof NativeKernelClient) this.kernel.config = this.doc.configurations?.active ?? null;
+    this.rebuildsInFlight++;
     this.rebuilding = true;
     this.changed();
     try {
@@ -455,7 +458,9 @@ export class App {
     } catch (e) {
       this.flash(`Rebuild failed: ${(e as Error).message}`, "error");
     } finally {
-      this.rebuilding = false;
+      // An earlier rebuild ending does not end a later one still on its way (the kernels
+      // answer in order; the browser's engine worker answers the first one after it starts).
+      this.rebuilding = --this.rebuildsInFlight > 0;
       this.changed();
     }
   }
