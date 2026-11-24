@@ -10,14 +10,14 @@
 // Cargo.lock (`cargo install wasm-bindgen-cli --version 0.2.130`). The smoke also builds the
 // harness meshes natively (OCCT_DIR, as `cargo test`). CARGO_TARGET_DIR as usual; the module
 // and meshes go to <repo>/target/web-render either way (Vite serves them from there).
-// OC_BROWSER names the browser (default: Edge, then Chrome). The full browser checks (the app's
-// scenarios, the corpus) are W1d's.
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+// OC_BROWSER names the browser (default: Edge, then Chrome; `scripts/browser.mjs`). The app's
+// own scenarios in the browser are `scripts/web-check.mjs` (W1d).
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
+import { HIDE_WEBGPU, WEBGPU_FLAGS, evaluate, launch, until } from "./browser.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "target", "web-render");
@@ -50,101 +50,29 @@ export function build() {
   return report;
 }
 
-function browser() {
-  const c = [
-    process.env.OC_BROWSER,
-    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium",
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  ].filter(Boolean);
-  const b = c.find((p) => existsSync(p));
-  if (!b) throw new Error("no Edge or Chrome found (OC_BROWSER)");
-  return b;
-}
-
-/** A DevTools protocol session over Node's own WebSocket. */
-async function devtools(url) {
-  const ws = new WebSocket(url);
-  await new Promise((ok, fail) => {
-    ws.onopen = ok;
-    ws.onerror = () => fail(new Error(`DevTools: cannot connect to ${url}`));
-  });
-  let next = 1;
-  const waiting = new Map();
-  const listeners = [];
-  ws.onmessage = (e) => {
-    const m = JSON.parse(e.data);
-    if (m.id && waiting.has(m.id)) {
-      const { ok, fail } = waiting.get(m.id);
-      waiting.delete(m.id);
-      if (m.error) fail(new Error(JSON.stringify(m.error)));
-      else ok(m.result);
-    } else if (m.method) listeners.forEach((l) => l(m));
-  };
-  return {
-    send: (method, params = {}, sessionId) =>
-      new Promise((ok, fail) => {
-        const id = next++;
-        waiting.set(id, { ok, fail });
-        ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-      }),
-    on: (l) => listeners.push(l),
-    close: () => ws.close(),
-  };
-}
-
 /**
  * Opens `url` in a fresh headless browser with `flags`, waits for the harness' result and
  * runs `after(send)` (screenshots); returns the result with the console's last lines. `init`:
  * a script run before the page's own.
  */
 async function session(url, flags, after, init) {
-  const profile = mkdtempSync(join(tmpdir(), "oc-web-render-"));
-  const proc = spawn(browser(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--window-size=1280,800", ...flags, "about:blank"], { stdio: "ignore" });
-  const timeout = (ms, what) => new Promise((_, fail) => setTimeout(() => fail(new Error(`timeout: ${what}`)), ms));
   const result = {};
+  let b;
   try {
-    const portFile = join(profile, "DevToolsActivePort");
-    for (let i = 0; i < 200 && !existsSync(portFile); i++) await new Promise((r) => setTimeout(r, 100));
-    const [dport, path] = readFileSync(portFile, "utf8").split(/\r?\n/);
-    const dt = await devtools(`ws://127.0.0.1:${dport}${path}`);
-    const { targetInfos } = await dt.send("Target.getTargets");
-    const tab = targetInfos.find((t) => t.type === "page");
-    const { sessionId } = await dt.send("Target.attachToTarget", { targetId: tab.targetId, flatten: true });
-    const s = (m, p) => dt.send(m, p, sessionId);
-    const logs = [];
-    dt.on((m) => {
-      if (m.sessionId !== sessionId) return;
-      if (m.method === "Runtime.consoleAPICalled") logs.push(`${m.params.type}: ${m.params.args.map((a) => a.value ?? a.description).join(" ")}`);
-      if (m.method === "Runtime.exceptionThrown") logs.push(`exception: ${m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text}`);
-    });
-    await s("Runtime.enable");
-    await s("Page.enable");
+    b = await launch({ flags, workers: false });
+    const { s, logs } = b;
     if (init) await s("Page.addScriptToEvaluateOnNewDocument", { source: init });
     await s("Page.navigate", { url });
-    const r = await Promise.race([
-      s("Runtime.evaluate", { expression: "new Promise((ok) => { const w = () => window.__webRenderResult ? ok(JSON.stringify(window.__webRenderResult)) : setTimeout(w, 100); w(); })", awaitPromise: true, returnByValue: true }),
-      timeout(120_000, "the harness gave no result"),
-    ]);
-    Object.assign(result, JSON.parse(r.result.value));
+    await until(s, "window.__webRenderResult");
+    Object.assign(result, JSON.parse(await evaluate(s, "JSON.stringify(window.__webRenderResult)")));
     if (after) await after(s, result);
     const shown = logs.filter((l) => !l.includes("[vite]"));
     if (shown.length) result.console = shown.slice(-20);
-    dt.close();
   } catch (e) {
     result.ok = false;
     result.exception = String(e?.stack ?? e);
   } finally {
-    proc.kill();
-    await new Promise((r) => setTimeout(r, 500));
-    try {
-      rmSync(profile, { recursive: true, force: true });
-    } catch {
-      // the browser may still hold its profile for a moment
-    }
+    await b?.close();
   }
   return result;
 }
@@ -166,7 +94,7 @@ export async function smoke() {
     // WebGPU on the real GPU.
     Object.assign(
       report,
-      await session(page, ["--enable-unsafe-webgpu"], async (s, r) => {
+      await session(page, WEBGPU_FLAGS, async (s, r) => {
         r.screenshots = [await shoot(s, "web-render-smoke.png")];
         if (r.ok) {
           await s("Runtime.evaluate", { expression: "window.__webRenderShowPart()", awaitPromise: true });
@@ -174,10 +102,8 @@ export async function smoke() {
         }
       }),
     );
-    // A browser without WebGPU (the page sees no navigator.gpu; Chromium has no switch that
-    // removes it): the viewport must fall back (W1f draws with three.js then).
-    const noGpu = "Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });";
-    report.withoutWebGpu = await session(`${page}?fallback`, [], null, noGpu);
+    // A browser without WebGPU (no navigator.gpu; `browser.mjs` on switching it off).
+    report.withoutWebGpu = await session(`${page}?fallback`, [], null, HIDE_WEBGPU);
   } finally {
     await server.close();
   }
@@ -186,10 +112,11 @@ export async function smoke() {
   return report.ok ? 0 : 1;
 }
 
-const cmd = process.argv[2];
+const main = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
+const cmd = main ? process.argv[2] : null;
 if (cmd === "build") build();
 else if (cmd === "smoke") process.exitCode = await smoke();
-else {
+else if (main) {
   console.error("usage: node scripts/web-render.mjs build|smoke");
   process.exitCode = 2;
 }

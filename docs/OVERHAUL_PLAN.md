@@ -524,7 +524,7 @@ The current app becomes the reference the new engine must match.
     an `OffscreenCanvas` in a render worker under the transparent UI, fed by the unchanged
     `NativeView` frames; meshes sent by the engine worker to the render worker directly
     (`RenderMesh::to_bytes`, transferred buffers). Can run beside W1b after both pure moves.
-  - [ ] **W1d browser checks** — the native scripts (`--smoke`, `--corpus`, `picking.js`) in
+  - [x] **W1d browser checks** — **done 2026-11-24 (section 8).** — the native scripts (`--smoke`, `--corpus`, `picking.js`) in
     headless Chromium with WebGPU: Edge or Chrome started by a Node script over the DevTools
     protocol (Node's own WebSocket; no new dependency), the same `window.opencad` scenarios,
     `SMOKE {...}` reports and screenshots; `npm run web:smoke`, `web:corpus`, `web:picking`.
@@ -4926,3 +4926,161 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
        (Binaryen, Apache-2.0, not shipped; licence in `THIRD_PARTY.md` then) for the renderer
        and engine modules, kept only if it measurably shrinks them without changing a test.
     3. Hover picks in the browser at 5–7 ms: accepted.
+- 2026-11-24 **W1d done: the browser checks** (branch `claude/w1d-browser-checks-7146c8`, on main 97c8cf5; not merged).
+  - **Commits:** the smoke and corpus scenarios moved out of `smoke.rs` into
+    `crates/oc-app/scripts/smoke.js` and `corpus.js` (`include_str!`; pure move, so both apps
+    run the same text); a fix to `App.rebuild` the browser corpus found (below, its own
+    commit); then the package.
+  - **The page fully wired** (`src/web/page.ts`, `?engine=native` in `src/main.tsx`): the
+    render worker starts first on a canvas covering the window under the transparent UI
+    (`html.native`, as in the desktop app), then the engine worker with the render worker's
+    mesh port, so display meshes go from one worker to the other
+    (`RenderMesh::to_bytes`, transferred) and never through the UI thread. W1b's port posted
+    `{type: "mesh"}` and W1c's worker took `{t: "mesh"}` (it worked because the handler read
+    only `handle` and `bytes`): now one message type (`MeshOut` is W1c's `MeshMessage`).
+    `invoke` sends `view_*` and `app_info` to `WebRenderClient.command`. `window.opencadWeb`
+    says what the page runs on (`viewport.kind` `webgpu` with the adapter, or `three` with
+    the reason); `window.opencadInvoke` is `invoke` in both apps, for scripts. Without
+    WebGPU the page reports it and stays on the TypeScript engine and the three.js viewport;
+    the three.js viewport on the native engine's level-0 meshes is W1f's.
+  - **The scripts** (`scripts/web-check.mjs`; `npm run web:smoke`, `web:corpus`,
+    `web:picking`, and `web:engine` for W1b's `src/web/check.ts`; `script --script=<file>`
+    for any scenario file): build the engine program (`scripts/wasm.mjs web`, the form by
+    `OC_WASM_LINK` as everywhere), the renderer module and the web build with the checks'
+    page (`src/web/harness/check.html`) into `target/web-check/dist` (`npm run build`'s
+    `dist/` is untouched: the native app embeds it), serve it with `vite preview` (the
+    engine program at `engine/`, the renderer at `web-render/`, the places `main.tsx` and
+    `DEFAULT_MODULE` name; where the web build itself carries them is W1f's), and drive a
+    fresh headless Edge over the DevTools protocol with Node's own WebSocket
+    (`scripts/browser.mjs`, taken out of W1c's `web-render.mjs`, which now uses it). The
+    page is 1440 × 900 at scale 1 (the desktop window; `Emulation.setDeviceMetricsOverride`,
+    since headless Chromium's window size leaves room for browser chrome). Scenarios are
+    wrapped as `smoke.rs` wraps them (`wait`, `settle`, the viewport waited for, the
+    scenario compiled inside the `try`; `cwd` is the engine's `/work`). Reports are the
+    desktop app's `SMOKE {...}` (also in `<png>.log`) with the page's facts added (viewport
+    kind and adapter, engine program identity and start time, browser version, OCCT form,
+    engine restarts, the console's last warnings and errors, the page's and its workers'),
+    and a screenshot of the page as composited (`web-*.png`, ignored by git). The browser
+    has no `-viewport.png`: `View::capture` blocks and is compiled out on `wasm32`.
+    `web:smoke` also asserts the block (7 faces, volume 20 858.407), which the desktop
+    smoke only prints, and fails a SwiftShader adapter.
+  - **The oracle in the browser.** `src/web/oracle.ts` holds `check_corpus`'s rules (faces
+    and edges exactly, volume and area within the oracle's 6 figures, no statuses, E5's
+    correction of `through-mid-dir2`); `check.ts` and `web:corpus` use it; vitest checks it
+    against the oracle itself (as `smoke.rs`' `corpus_against_itself`). **The corpus through
+    the browser UI equals `corpus/*.json`** (`corpusDiffs: []`) in both OCCT forms, in every
+    run (9 runs).
+  - **Headless WebGPU flags, settled** (Edge 157.0.4341.60 and Chrome 157.0.8103.79, Windows
+    11, RTX 5070 Ti; `scripts/browser.mjs`): `--headless=new` **alone** gives WebGPU on the
+    real GPU (`GPUAdapter.info`: nvidia blackwell, not a fallback adapter, both optional
+    features), so the checks pass no WebGPU flag; W1c's `--enable-unsafe-webgpu` changes
+    nothing and turns on APIs users do not have (`web:render-smoke` now runs without it and
+    passes). Switching WebGPU off: `--disable-webgpu` and `--disable-features=WebGPU` do
+    nothing; `--disable-gpu` gives SwiftShader's CPU adapter (`isFallbackAdapter: true`, both
+    features: the renderer would run, slowly); `--use-angle=swiftshader` leaves
+    `navigator.gpu` with **no adapter** and WebGL in software; `--disable-gpu
+    --disable-software-rasterizer` leaves no adapter and no WebGL either.
+  - **The runs without WebGPU** (`web:smoke`): `navigator.gpu` hidden (a browser without the
+    API) and `--use-angle=swiftshader` (the API without an adapter). In both the page
+    reports `{kind: "three", reason}` ("This browser has no WebGPU." / "WebGPU is not
+    available") and the smoke block builds on the TypeScript engine (7 faces, same volume).
+    With no GPU at all (`--disable-gpu --disable-software-rasterizer`) today's web build
+    fails too: three.js cannot create a WebGL context (question 3).
+  - **Finding: overlapping rebuilds cleared `App.rebuilding` early.** The first browser
+    corpus run reported `block-hole` with 0 faces: the empty part's first rebuild was still
+    waiting for the engine worker to start (about 1 s with the side module) when the
+    scenario loaded the first part; the first rebuild's `finally` set `rebuilding = false`
+    while the second was on its way, so `settle()` read the stale empty result. The desktop
+    app never showed it (its engine answers the first rebuild at once). `App.rebuild` now
+    counts rebuilds in flight (`src/app/app.ts`, the shared UI; its own commit). Not a
+    change to the check.
+  - **Finding: hover picks through the UI are 11 ms in the browser, 5.6–6 ms on the desktop.**
+    W1c's "5–7 ms, like the desktop app's 5.8 ms" (owner decision 3 of W1c) compared the
+    harness' direct pick with `picking.js`' hover through the UI. On the same paths
+    (`frames.js`, below): a direct pick 5.6–6.0 ms against 1.3 ms; a hover through the UI
+    (the event, the pick, the viewport's 5 ms `settled()` poll) 10.8–11.0 ms against 5.6 ms.
+    Chromium's own read-back floor on this machine (copy, `mapAsync`, unmap, from the page)
+    is 2.8 ms median (0.1–4.7), so about 3 ms of the browser's pick is the worker path
+    (messages, the tick loop, the frame the pick names). Question 1.
+  - **Finding outside W1d: `assembly.js` fails on the desktop app, on main too.** In 7 of 8
+    runs the G1b rename (`setValue` then Enter on `[data-asm-rename="i3"]`) left "arm<1>",
+    and the checks that use the new name failed with it (`G1b rename`, `fix`, `float`,
+    `planes`, `G1e tree`); the one run where the rename took failed "G1c measure" and "G1c
+    leave" instead. Main's own UI (97c8cf5) built into the same app fails the same way, and
+    so does this branch without its rebuild fix (A/B, twice each). It coincides with the
+    WebView2 runtime updating itself to 158.0.4370.33 (2026-11-24 21:19), after the W1b/W1c
+    review's runs passed; the cause is not established. Not fixed here (question 5).
+    "drag: the arm turned about the pin" failed in 2 of the 8 runs, and `lod.js` failed once
+    ("slider 20 at 16x: full detail after the turn", "slider Off") and passed when run again.
+  - **Measurements** (RTX 5070 Ti, Ryzen 7 7800X3D; desktop app: the release build, D3D12,
+    WebView2 158; browser: headless Edge 157, WebGPU, `vite preview`, a fresh profile and
+    engine per run, so V8 compiles everything each time; the same scenario files):
+
+    | | desktop app | browser, OCCT side module | browser, OCCT static |
+    |---|---|---|---|
+    | corpus through the UI (`corpus.js`, sum of the 17 rebuilds' engine times) | 904 ms | 2 319–2 565 ms (2.6–2.8×) | 1 619–1 999 ms (1.8–2.2×) |
+    | corpus check, whole run (start to report, 17 parts, screenshot) | | 9.5–11 s | 7.9–9.4 s |
+    | engine worker start (module loaded, engine made) | | 0.94–1.0 s | 0.09–0.18 s |
+    | render worker start (module, adapter, device, pipelines) | | 1.38–1.50 s | 1.40–1.47 s |
+    | `picking.js` hover (median / max) | 6.0 / 11.4 ms | 10.9 / 11.8 ms | 11.0 / 12.5 ms |
+    | `frames.js` hover through the UI (median / p95) | 5.6 / 7.0 ms | 10.8 / 11.8 ms | 11.0 / 13.5 ms |
+    | `frames.js` direct pick, `NativeView.pick` (median / p95) | 1.3 / 1.5 ms | 6.0 / 7.5 ms | 5.6 / 7.1 ms |
+    | `frames.js` turn: pointer event to its frame drawn (median / p95 / max) | 6.8 / 7.6 / 9.5 ms | 6.5 / 9.8 / 10.8 ms | 6.5 / 9.1 / 11.4 ms |
+    | `frames.js` turn: the renderer's time per frame, `renderMs` (median / p95) | 0.79 / 1.03 ms | 1.4 / 5.9 ms | 2.4 / 5.8 ms |
+    | `web:engine` (`check.ts`): cached rebuild round trip, median | | 9.1 ms | 6.2 ms |
+    | `web:engine`: 17 parts in one assembly, engine alone, first / warm | | 2.17 / 1.49–1.52 s | 1.59 / 1.03–1.14 s |
+    | `web:engine`: the same on 4 host workers, first / warm | | 2.33 / 0.69–0.91 s | 0.93 / 0.41–0.44 s |
+
+    The browser's frames keep up with the desktop's (both paced by the page's animation
+    frames; the smoke part costs the GPU nothing). `renderMs` in the browser includes the
+    draw counts' read-back (W1c), hence the spread. The engine dominates the corpus: the
+    static form costs 1.8–2.2× the desktop, the side module 2.6–2.8× (W1b under Node: 2.2×
+    and 2.8× for the same 17 rebuilds), and the side module adds about 0.9 s to every
+    engine and host worker start. `web:engine` in Edge agrees with W1b's Node numbers.
+  - **Checks:** the web scripts in both OCCT forms: `web:smoke` (WebGPU, then without
+    `navigator.gpu` and without an adapter: fallback reported, block built), `web:corpus`
+    (`corpusDiffs: []`), `web:picking` (all 20 checks, both native-only ones included),
+    `web:engine` (no failures: corpus, assemblies, 17 parts on 4 host workers, faulty
+    hosts). `cargo test --workspace` with `OC_RENDER_REQUIRE_GPU=1`: **317 passed, 0 failed,
+    17 ignored**; clippy `-D warnings` clean natively (workspace, all targets), for
+    `wasm32-unknown-emscripten` (the engine crates, `oc-engine`, `oc-host`, `oc-web`, all
+    targets) and for `wasm32-unknown-unknown` (`oc-render`, `oc-view`, `oc-web-render`);
+    `npm run typecheck` clean; vitest **152 passed** (`oracle.test.ts` new); `npm run
+    test:wasm` 248 passed, 0 failed, 18 ignored, both forms; `npm run test:web-engine` no
+    failures, both forms; `npm run web:render-smoke` ok (now without
+    `--enable-unsafe-webgpu`). Native scripts on the release build (D3D12): `--smoke` 7
+    faces, volume 20 858.407; `--corpus` **`corpusDiffs: []`**; `picking.js` ok (hover
+    median 6.0 ms); `configurations.js` and `scale.js` `ok: true`; `lod.js` ok on its second
+    run (above); `assembly.js` fails the G1b rename checks, as main does (above). No "no
+    report within 600 s".
+  - **Deviations.** Files beyond the package's: `src/app/app.ts` (the rebuild fix),
+    `crates/oc-app/src/smoke.rs` and the two scenario files (the move),
+    `crates/oc-app/scripts/frames.js` (the measurement scenario; runs in both apps, checks
+    nothing), `src/main.tsx`, `src/web/protocol.ts` and `engine.worker.ts` (the mesh
+    message), `src/web/check.ts` (the oracle moved to `oracle.ts`), `scripts/web-render.mjs`
+    (onto `browser.mjs`, no flag), `package.json`, `.gitignore` (`web-*.png`), `CLAUDE.md`,
+    `docs/ARCHITECTURE.md`, `docs/FEATURE_SPEC.md`. No new dependency (esbuild from Vite's
+    tree, as W1b). `npm run test:web-engine` and `web:render-smoke` keep their own runners.
+  - **For the owner.**
+    1. **Hover picks in the browser are 11 ms through the UI, the desktop's 5.6–6 ms**
+       (W1c's accepted "5–7 ms" was a direct pick against a UI hover). Accept for W1, or
+       have W1e/W1f look at the worker path (about 3 ms above Chromium's read-back floor of
+       2.8 ms; a pick could be answered from the frame already drawn instead of waiting for
+       the one it names)? Recommendation: accept now (two thirds of a 60 Hz frame), look
+       at it in W1e with the scale assembly, where picks cost more.
+    2. **A software WebGPU adapter** (SwiftShader, `isFallbackAdapter`: `--disable-gpu`,
+       and machines whose GPU the browser blocks): draw with `oc-render` on the CPU adapter,
+       or treat it as "no WebGPU" and take the three.js fallback (whose WebGL is then in
+       software too)? Recommendation: the fallback, with the reason shown, since the
+       desktop renderer on a CPU adapter turns slowly and gains nothing over three.js.
+    3. **No GPU at all** (no WebGPU adapter and no WebGL): today's web build throws when
+       three.js cannot get a WebGL context. Recommendation for W1f: a message instead
+       ("This browser cannot draw 3D graphics: no WebGPU and no WebGL.").
+    4. **The browser checks in the release steps** from W1f on: `npm run web:smoke`,
+       `web:corpus` and `web:picking` (in the form chosen for question 1 of W1a) before
+       `npm run deploy:web`, as the native scripts before the installer. Agree?
+    5. **`assembly.js` fails on the desktop app, main included** (above): a separate session
+       to find why the tree's rename no longer takes the scripted input (WebView2 158 is the
+       suspect) and whether users are affected? Recommended before the next release.
+    Question 1 of W1a (the LGPL form) stays open; the browser numbers add to it: in Edge the
+    side module costs the corpus 1.3–1.4× the static form and 0.9 s per worker start.

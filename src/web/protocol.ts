@@ -38,8 +38,8 @@ export interface RequestStats {
 }
 
 /** Engine worker → the mesh port (the render worker, W1c): a display mesh the engine made,
- * by the handle its reply names (`RenderMesh::to_bytes`). */
-export type MeshOut = { type: "mesh"; handle: number; bytes: ArrayBuffer };
+ * by the handle its reply names (`RenderMesh::to_bytes`), the render worker's own message. */
+export type { MeshMessage as MeshOut } from "./render-protocol";
 
 /** Engine worker → host worker. */
 export type HostIn = { type: "start"; moduleUrl: string; faults?: boolean } | { type: "job"; job: ArrayBuffer };
