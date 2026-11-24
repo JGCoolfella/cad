@@ -4943,12 +4943,20 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
     once (a `blur` after Enter or Escape does nothing). Used by `AssemblyTree.tsx` and
     `FeatureTree.tsx`. `renameBox.test.ts` models Chromium's unfocused `blur()`; 3 of its 4
     tests failed on the old behaviour.
-  - **Verified.** Instrumented runs with `hasFocus: false` now rename (3/3). 15 loop runs of
-    `assembly.js`: no rename failure, 10 passed; the other 5 failed earlier in section 1, a
-    separate flake: "drag: the arm turned about the pin" (4×, 27.8–37.6° or 339° instead of
-    77.7°) and "pick: hover a face of the pin instance" (1×, the plate's face). Not
-    understood yet: the solver reaches the target, the view animation ends in time
-    (instrumented), and 6 later runs passed the drag. Suspect: the check reads the arm before
-    queued `asm_drag` replies arrive under load (the script does not wait for
-    `!a.asm.isDragging`). vitest 153/153 and typecheck pass; cargo test, clippy and the
-    other native scripts not run yet.
+  - **Verified.** Instrumented runs with `hasFocus: false` now rename (3/3). `assembly.js`
+    looped 15 times with nothing else running: **15/15 passed**. An earlier loop of 15 had 5
+    failures in section 1 ("drag: the arm turned about the pin", "pick: hover a face of the
+    pin instance") while another session ran check scripts from the same `target` at the same
+    time: two always-on-top check windows at once. Not seen alone.
+  - **`native:lod`** (asked by the W1d review: "asm turn: a pick finds the pin as drawn",
+    "slider Off: the finest level while moving"): **not this cause**. Those counts come from
+    the render thread's GPU culling (`view_stats`), not the webview's focus. Alone, 1 failure
+    in 30 runs: "slider Off" frames drew 2 of 3 instances (`levels [2,0,0]`) for 7 frames,
+    then 3; the pick that found an edge fits the same missing pin. Hi-Z can only leave out
+    instances behind depth drawn in the same frame, so the pin's object entry (no mesh yet, or
+    a wrong placement) is the suspect, not occlusion. Open; an instrumented copy (instances per
+    frame, the pin's mesh handle, a redraw of the same camera on failure) passed 20/20.
+  - **Checks:** `cargo test --workspace` with `OC_RENDER_REQUIRE_GPU=1` 0 failed; workspace
+    clippy `-D warnings` clean; `npm run typecheck` clean; vitest 153/153; native scripts on the
+    release build: `--smoke` 7 faces, `--corpus` `corpusDiffs: []`, `picking.js`,
+    `configurations.js`, `lod.js` passed, `scale.js` `ok: true`.
