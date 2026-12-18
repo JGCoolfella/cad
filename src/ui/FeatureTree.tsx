@@ -6,6 +6,7 @@ import { sketchesOf } from "../core/features";
 import { externalSuffix } from "../assembly/context";
 import { activeConfiguration } from "../core/configurations";
 import { Icon } from "./icons";
+import { renameBlur, renameKeyDown } from "./renameBox";
 
 const FEATURE_ICON: Record<Feature["type"], string> = {
   sketch: "sketch",
@@ -38,6 +39,10 @@ export function FeatureTree({ app, ctx, compact, onContext }: { app: App; ctx: C
     app.renaming = id;
     app.changed();
   };
+  const renameAct = (id: string) => ({
+    commit: (name: string) => (app.renameFeature(id, name), setRenaming(null)),
+    cancel: () => setRenaming(null),
+  });
   // "Collapse Items" bumps a counter; collapse everything when it changes.
   const [collapseSeen, setCollapseSeen] = useState(app.treeCollapse);
   if (collapseSeen !== app.treeCollapse) {
@@ -97,11 +102,10 @@ export function FeatureTree({ app, ctx, compact, onContext }: { app: App; ctx: C
             defaultValue={label}
             className="rename"
             onClick={(e) => e.stopPropagation()}
-            onBlur={(e) => (app.renameFeature(opts.featureId!, e.target.value), setRenaming(null))}
+            onBlur={(e) => renameBlur(e.currentTarget, renameAct(opts.featureId!))}
             onKeyDown={(e) => {
               e.stopPropagation();
-              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-              if (e.key === "Escape") setRenaming(null);
+              renameKeyDown(e.key, e.currentTarget, renameAct(opts.featureId!));
             }}
           />
         ) : (

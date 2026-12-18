@@ -16,6 +16,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { App, SelItem } from "../app/app";
 import { Icon } from "../ui/icons";
+import { renameBlur, renameKeyDown } from "../ui/renameBox";
 import { assemblyRows, scrollToShow, visibleWindow, type TreeRow } from "./treeRows";
 
 /** Rows that can be selected (and picked for mates): `$plane:*`, `$origin`, `<inst>/$…`. */
@@ -69,6 +70,17 @@ export function AssemblyTree({ app, onContext }: { app: App; onContext: (x: numb
     if (r.id === "$mates") setMatesOpen(!matesOpen);
     else setOpen({ ...open, [r.id]: !open[r.id] });
   };
+  const renameAct = (id: string) => ({
+    commit: (name: string) => {
+      s.rename(id, name);
+      app.renaming = null;
+      app.changed();
+    },
+    cancel: () => {
+      app.renaming = null;
+      app.changed();
+    },
+  });
   const row = (r: TreeRow) => {
     const item: SelItem = { kind: "feature", id: r.id };
     const selected = app.isSelected(item);
@@ -100,18 +112,10 @@ export function AssemblyTree({ app, onContext }: { app: App; onContext: (x: numb
             className="rename"
             data-asm-rename={r.id}
             onClick={(e) => e.stopPropagation()}
-            onBlur={(e) => {
-              s.rename(r.id, e.target.value);
-              app.renaming = null;
-              app.changed();
-            }}
+            onBlur={(e) => renameBlur(e.currentTarget, renameAct(r.id))}
             onKeyDown={(e) => {
               e.stopPropagation();
-              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-              if (e.key === "Escape") {
-                app.renaming = null;
-                app.changed();
-              }
+              renameKeyDown(e.key, e.currentTarget, renameAct(r.id));
             }}
           />
         ) : (
