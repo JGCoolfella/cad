@@ -8,12 +8,14 @@ import "./ui/styles.css";
 async function start() {
   // The browser on the native engine (OVERHAUL_PLAN W1b–W1d; opt-in until W1f switches the
   // web build): `?engine=native`, the engine program from `?module=` (default
-  // `engine/oc-web.js`), the renderer from `?render=` (default `web-render/oc_web_render.js`).
+  // `engine/oc-web.js`), the renderer from `?render=` (default `web-render/oc_web_render.js`),
+  // `?hosts=` geometry host workers (default half the logical processors).
   // Without WebGPU the page stays on the TypeScript engine and says why (`window.opencadWeb`).
   const q = new URLSearchParams(location.search);
   if (q.get("engine") === "native" && !isNative()) {
     const { startWebPage } = await import("./web/page");
-    const page = await startWebPage(new URL(q.get("module") ?? "engine/oc-web.js", document.baseURI).href, q.get("render") ?? undefined);
+    const hosts = q.get("hosts");
+    const page = await startWebPage(new URL(q.get("module") ?? "engine/oc-web.js", document.baseURI).href, q.get("render") ?? undefined, { hosts: hosts === null ? undefined : Number(hosts) });
     (window as unknown as { opencadWeb: typeof page }).opencadWeb = page;
   }
   const native = isNative();

@@ -13,6 +13,7 @@
 import { DEFERRED, BYTES_REPLY, JSON_REPLY, load, own, type OcWeb } from "./module";
 import { HostPool } from "./hosts";
 import type { EngineIn, EngineOut, MeshOut, RequestStats } from "./protocol";
+import { WORK, type WorkFile } from "./workspace";
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 const post = (m: EngineOut, transfer: Transferable[] = []) => scope.postMessage(m, transfer);
@@ -27,9 +28,70 @@ let meshes: MessagePort | null = null;
 /** Requests run one at a time, in arrival order. */
 let queue: Promise<unknown> = Promise.resolve();
 
+/**
+ * Files of `/work` the engine wrote (true), removed or renamed away (false) since the last
+ * reply (W1e): the page writes them to the workspace before it answers. Seen by wrapping the
+ * file system's `close` (a file opened for writing), `rename` and `unlink`, which every write
+ * of the engine goes through (Rust's `std::fs` on Emscripten's syscalls).
+ */
+const touched = new Map<string, boolean>();
+/** Off while the page's own copies are written into `/work`. */
+let tracking = true;
+
+function track(FS: OcWeb["m"]["FS"]) {
+  const abs = (p: string) => (p.startsWith("/") ? p : `${FS.cwd().replace(/\/$/, "")}/${p}`);
+  const note = (p: string | undefined, exists: boolean) => {
+    if (tracking && p) touched.set(abs(p), exists);
+  };
+  const { close, rename, unlink } = FS;
+  FS.close = function (stream) {
+    const r = close.call(this, stream);
+    // O_WRONLY or O_RDWR.
+    if (stream && (stream.flags & 3) !== 0) note(stream.path, true);
+    return r;
+  };
+  FS.rename = function (from, to) {
+    const r = rename.call(this, from, to);
+    note(from, false);
+    note(to, true);
+    return r;
+  };
+  FS.unlink = function (path) {
+    const r = unlink.call(this, path);
+    note(path, false);
+    return r;
+  };
+}
+
+/** What the engine changed in `/work` since the last call, with the bytes of what it wrote. */
+function takeFiles(): { files: WorkFile[]; transfer: ArrayBuffer[] } {
+  const files: WorkFile[] = [];
+  const transfer: ArrayBuffer[] = [];
+  if (!touched.size || !mod) return { files, transfer };
+  const FS = mod.m.FS;
+  for (const [path, exists] of touched) {
+    if (!path.startsWith(`${WORK}/`)) continue;
+    if (!exists) {
+      files.push({ path });
+      continue;
+    }
+    try {
+      if (FS.isDir(FS.stat(path).mode)) continue;
+      const data = own(FS.readFile(path));
+      files.push({ path, data });
+      transfer.push(data);
+    } catch {
+      // Written, then renamed or removed in the same request: its last state is recorded.
+    }
+  }
+  touched.clear();
+  return { files, transfer };
+}
+
 async function start(m: Extract<EngineIn, { type: "start" }>) {
   const t0 = performance.now();
   mod = await load(m.moduleUrl);
+  track(mod.m.FS);
   mod.startEngine(m.hosts, m.budgetMb);
   meshes = m.meshes ?? null;
   if (m.hosts > 0) pool = new HostPool({ moduleUrl: m.moduleUrl, size: m.hosts, faults: m.faults, timeoutMs: m.hostTimeoutMs, started: () => mod?.hostsStarted() });
@@ -79,9 +141,11 @@ async function invoke(id: number, cmd: string, args: unknown) {
   try {
     const r = await serve(cmd, args);
     const buf = own(r.bytes);
-    if (r.kind === JSON_REPLY) post({ type: "reply", id, ok: true, json: buf, stats: r.stats }, [buf]);
-    else if (r.kind === BYTES_REPLY) post({ type: "reply", id, ok: true, bytes: buf, stats: r.stats }, [buf]);
-    else post({ type: "reply", id, ok: false, error: new TextDecoder().decode(r.bytes) });
+    const { files, transfer } = takeFiles();
+    const f = files.length ? { files } : {};
+    if (r.kind === JSON_REPLY) post({ type: "reply", id, ok: true, json: buf, stats: r.stats, ...f }, [buf, ...transfer]);
+    else if (r.kind === BYTES_REPLY) post({ type: "reply", id, ok: true, bytes: buf, stats: r.stats, ...f }, [buf, ...transfer]);
+    else post({ type: "reply", id, ok: false, error: new TextDecoder().decode(r.bytes), ...f }, transfer);
   } catch (e) {
     if (!stopped(e)) {
       post({ type: "reply", id, ok: false, error: String((e as Error)?.message ?? e) });
@@ -100,6 +164,56 @@ async function invoke(id: number, cmd: string, args: unknown) {
  * own (a reply it could not hand over) leaves the program as it was. */
 function stopped(e: unknown) {
   return e instanceof WebAssembly.RuntimeError || (e as { name?: string })?.name === "ExitStatus" || !mod;
+}
+
+/** The workspace's copy written into `/work`, or files removed from it (W1e). */
+function mirror(m: Extract<EngineIn, { type: "mirror" }>) {
+  const FS = mod!.m.FS;
+  tracking = false;
+  const failed: string[] = [];
+  try {
+    if (m.clear) removeTree(FS, WORK, false);
+    for (const p of m.remove ?? []) {
+      try {
+        FS.unlink(p);
+      } catch {
+        // Not there.
+      }
+    }
+    for (const f of m.files) {
+      try {
+        if (f.folder) {
+          FS.mkdirTree(f.path);
+          continue;
+        }
+        const dir = f.path.replace(/\/[^/]*$/, "");
+        if (dir) FS.mkdirTree(dir);
+        FS.writeFile(f.path, new Uint8Array(f.data!));
+      } catch (e) {
+        failed.push(`${f.path}: ${String((e as Error)?.message ?? e)}`);
+      }
+    }
+  } finally {
+    tracking = true;
+  }
+  if (failed.length) post({ type: "reply", id: m.id, ok: false, error: failed.join("; ") });
+  else post({ type: "reply", id: m.id, ok: true, json: own(new TextEncoder().encode("null")) });
+}
+
+function removeTree(FS: OcWeb["m"]["FS"], dir: string, self: boolean) {
+  for (const n of FS.readdir(dir)) {
+    if (n === "." || n === "..") continue;
+    const p = `${dir}/${n}`;
+    if (FS.isDir(FS.stat(p).mode)) removeTree(FS, p, true);
+    else FS.unlink(p);
+  }
+  if (self) FS.rmdir(dir);
+}
+
+function memory(id: number) {
+  const json = { engineMb: mod ? mod.m.HEAPU8.length / 2 ** 20 : 0, hosts: pool?.memory() ?? [], hostsStarted: pool?.starts ?? 0 };
+  const buf = own(new TextEncoder().encode(JSON.stringify(json)));
+  post({ type: "reply", id, ok: true, json: buf }, [buf]);
 }
 
 function fs(m: Extract<EngineIn, { type: "fs" }>) {
@@ -129,4 +243,6 @@ scope.onmessage = (ev: MessageEvent<EngineIn>) => {
   if (m.type === "start") queue = queue.then(() => start(m)).catch((e) => post({ type: "fatal", error: `the engine did not start: ${String((e as Error)?.message ?? e)}` }));
   else if (m.type === "invoke") queue = queue.then(() => invoke(m.id, m.cmd, m.args));
   else if (m.type === "fs") queue = queue.then(() => fs(m));
+  else if (m.type === "mirror") queue = queue.then(() => mirror(m));
+  else if (m.type === "memory") queue = queue.then(() => memory(m.id));
 };

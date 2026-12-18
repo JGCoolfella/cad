@@ -24,6 +24,14 @@ interface Emscripten {
     readFile(path: string): Uint8Array;
     readdir(path: string): string[];
     mkdirTree(path: string): void;
+    stat(path: string): { mode: number };
+    isDir(mode: number): boolean;
+    unlink(path: string): void;
+    rmdir(path: string): void;
+    cwd(): string;
+    // Wrapped by the engine worker to see what the engine writes (W1e).
+    close(stream: { path?: string; flags: number }): void;
+    rename(from: string, to: string): void;
   };
   _oc_buffer(len: number): number;
   _oc_reply(): number;

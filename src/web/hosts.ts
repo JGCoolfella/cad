@@ -22,6 +22,9 @@ export interface PartResult {
 interface Slot {
   worker: Worker | null;
   ready: Promise<boolean> | null;
+  /** The current worker's WebAssembly memory, and the most any of the slot's workers had, MB. */
+  mb: number;
+  peakMb: number;
 }
 
 export interface HostOptions {
@@ -41,6 +44,8 @@ export class HostPool {
   died = 0;
   timedOut = 0;
   failedToStart = 0;
+  /** Workers started (all time). */
+  starts = 0;
 
   constructor(readonly o: HostOptions) {}
 
@@ -55,7 +60,7 @@ export class HostPool {
   }
 
   private slot(i: number): Slot {
-    while (this.slots.length <= i) this.slots.push({ worker: null, ready: null });
+    while (this.slots.length <= i) this.slots.push({ worker: null, ready: null, mb: 0, peakMb: 0 });
     return this.slots[i];
   }
 
@@ -77,6 +82,20 @@ export class HostPool {
     s.worker?.terminate();
     s.worker = null;
     s.ready = null;
+    s.mb = 0;
+  }
+
+  /** Each slot's memory (W1e measurements): its worker's now (0: none running) and the most any reached. */
+  memory() {
+    return Array.from({ length: this.o.size }, (_, i) => {
+      const s = this.slots[i];
+      return { mb: s?.mb ?? 0, peakMb: s?.peakMb ?? 0 };
+    });
+  }
+
+  private seen(s: Slot, mb: number) {
+    s.mb = mb;
+    s.peakMb = Math.max(s.peakMb, mb);
   }
 
   /** Starts the slot's worker if it has none; resolves false if it does not start. */
@@ -84,6 +103,7 @@ export class HostPool {
     if (s.worker && s.ready) return s.ready;
     const w = new Worker(new URL("./host.worker.ts", import.meta.url), { type: "module" });
     s.worker = w;
+    this.starts++;
     this.o.started?.();
     s.ready = new Promise<boolean>((resolve) => {
       const t = setTimeout(() => done(false), START_TIMEOUT_MS);
@@ -97,7 +117,10 @@ export class HostPool {
         }
         resolve(ok);
       };
-      const onMsg = (ev: MessageEvent<HostOut>) => done(ev.data.type === "ready");
+      const onMsg = (ev: MessageEvent<HostOut>) => {
+        if (ev.data.type === "ready") this.seen(s, ev.data.memoryMb);
+        done(ev.data.type === "ready");
+      };
       const onErr = () => done(false);
       w.addEventListener("message", onMsg);
       w.addEventListener("error", onErr);
@@ -135,6 +158,7 @@ export class HostPool {
         const m = ev.data;
         if (m.type === "done") {
           finish();
+          this.seen(s, m.memoryMb);
           resolve({ kind: m.kind, payload: new Uint8Array(m.payload) });
         } else if (m.type === "died") died();
       };

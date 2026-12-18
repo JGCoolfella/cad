@@ -130,9 +130,11 @@ self.onmessage = (e: MessageEvent<ToRender>) => {
       case "label":
         view.label(m.key, new Uint8Array(m.rgba), m.width, m.height);
         break;
-      case "pick":
-        view.pick(m.json, (json) => post({ t: "reply", id: m.id, json }));
+      case "pick": {
+        const t0 = performance.now();
+        view.pick(m.json, (json) => post({ t: "reply", id: m.id, json, ms: performance.now() - t0 }));
         break;
+      }
       case "box":
         view.box_select(m.json, (json) => post({ t: "reply", id: m.id, json }));
         break;

@@ -529,7 +529,7 @@ The current app becomes the reference the new engine must match.
     protocol (Node's own WebSocket; no new dependency), the same `window.opencad` scenarios,
     `SMOKE {...}` reports and screenshots; `npm run web:smoke`, `web:corpus`, `web:picking`.
     The browser gets its oracle: the corpus through the UI equals `corpus/*.json`.
-  - [ ] **W1e files and assemblies in the browser** — the workspace (below), Open / Save /
+  - [x] **W1e files and assemblies in the browser** — **done 2026-12-18 (section 8).** — the workspace (below), Open / Save /
     Save As by path, assemblies and configurations in the browser, `assembly.js`,
     `configurations.js`, `lod.js` and `scale.js` in the browser checks (memory and times of
     the 10 000-component assembly against the native app).
@@ -5136,3 +5136,239 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
     clippy `-D warnings` clean; `npm run typecheck` clean; vitest 153/153; native scripts on the
     release build: `--smoke` 7 faces, `--corpus` `corpusDiffs: []`, `picking.js`,
     `configurations.js`, `lod.js` passed, `scale.js` `ok: true`.
+- 2026-12-18 **W1e: files and assemblies in the browser** (branch
+  `claude/w1e-browser-files-asm-093b4e`, not merged). The browser on the native engine
+  (`?engine=native`, opt-in until W1f) opens, saves and saves as parts, assemblies and STEP
+  by path, with assemblies and configurations as on the desktop. The desktop app's
+  `assembly.js`, `configurations.js`, `lod.js` and `scale.js` run in the browser unchanged.
+  - **The workspace** (`src/web/workspace.ts`) is the browser's disk, as W1 design point 5
+    says. It is either a folder of the user's (`showDirectoryPicker`, read and write, the
+    handle kept in IndexedDB) or the browser's own storage (OPFS, a `workspace` folder, with
+    `navigator.storage.persist()` asked once). Both are a `FileSystemDirectoryHandle`, so
+    there is one code path. It lives in the page (W1b decision 4). A kept folder whose
+    permission the browser has not granted again (Chromium asks again on the next visit, and
+    only on a click) leaves the page on browser storage, with "Reopen <folder>" in the
+    dialog.
+  - **The engine's copy.** The engine worker's `/work` gets every folder and every file the
+    engine reads (`.ocpart`, `.ocasm`, `.step`, `.stp`) before its first request and after
+    each restart. `WebEngine` holds requests, in order, until the copy is posted, so a
+    restarted worker loses only its open assembly and caches. Writes go the other way:
+    - The worker wraps Emscripten's `FS.close` (for a file opened for writing), `FS.rename`
+      and `FS.unlink`, so every write of Rust's `std::fs` under `/work` is seen.
+    - The reply carries the files the request wrote, renamed or removed, and `WebEngine`
+      writes them to the workspace before it answers. A save has saved when it says so, and
+      a write the workspace refuses fails the request with "<file> was not written to the
+      browser's storage: …".
+    - Files changed in a folder by another program are given to the engine again when the
+      file dialog opens (`Workspace.sync`, by size and date).
+    - Folders are copied too: `asm_save` writes `<file>.tmp` beside the target and renames
+      it, and the engine never creates folders.
+  - **Open / Save / Save As by path.** `app_pick_file`, the desktop app's Windows dialog, is
+    answered in the browser by `src/ui/FileDialog.tsx` over the workspace with a `/work/...`
+    path. So `Shell`'s native code paths run unchanged: Open, Save, Save As, Insert
+    Components, Export and Save Modified Documents.
+    - The dialog works like the Windows one: the path as breadcrumbs, Up One Level, New
+      Folder, the file list (double-click to open a folder or accept a file), File name,
+      Save as type (the desktop dialog's filters and "All Files"), and a Confirm Save As
+      before replacing a file. A typed path works too ("/" is the workspace's root), and the
+      default extension is added when none is typed.
+    - The browser's own commands sit in the dialog: Choose Folder…, Reopen <folder>, Use
+      Browser Storage, Import Files…, Import Folder… (`webkitdirectory`, keeping relative
+      paths) and Download (a file, or a folder as a zip, `src/web/zip.ts`: deflate-raw from
+      `CompressionStream` with CRC-32, no new dependency).
+  - **Assemblies and configurations** needed nothing of their own beyond files by path.
+    `asm_*` requests, deferred parts on host workers (W1b) and meshes straight to the render
+    worker (W1d) are the desktop app's. `app_process_stats` answers in the browser with the
+    page's heap and every worker's WebAssembly memory (`WebEngine.memory()`; host workers
+    report theirs in `ready` and `done`).
+  - **Checks added.**
+    - `npm run web:assembly`, `web:configurations`, `web:lod` and `web:scale`: the desktop
+      scenarios in headless Edge, with a fresh profile whose browser storage is filled first
+      with `corpus/assemblies` or `target/scale`. `web:scale` makes `target/scale` natively
+      when it is missing. `--hosts=<n>` sets the host workers.
+    - `npm run web:files` (`src/web/harness/files.js`, 34 checks): the workspace and the
+      dialog. It covers opening by navigating and by typed path; Save As into a new folder;
+      the Confirm Save As; Save; an assembly's Save As and its reopening; Export STEP into a
+      missing folder (the error) and then into a new one; an outside change reaching the
+      engine; Import Files, with the zip download checked by the runner; an engine restart
+      (`/work` given back); and a kept folder.
+    - `workspace.test.ts` (9 tests: paths, copying to the engine, writes back, a refused
+      write, sync, import, zip and CRC-32) and three `index.test.ts` tests: held requests in
+      order after a restart, writes back before the answer, and `app_pick_file`.
+    - The scenarios call `window.opencadInvoke` (both apps), not `__TAURI_INTERNALS__`.
+      `scale.js` gains "3b. hover picks": 60 hovers through the UI, 60 direct picks and, in
+      the browser, the render worker's own time per pick. It checks that the picks find the
+      instances.
+  - **Finding: every browser check left a whole headless Edge running (main too, since
+    W1c).** `msedge.exe` starts the browser as a child and exits at once, so `proc.kill()` in
+    `scripts/browser.mjs` killed nothing. After a batch of about 25 scale runs, 168 Edge
+    processes held the machine's memory, Windows' WMI answered "Out of memory", and runs
+    failed: the DevTools connection closed, or `window.opencad` timed out. Timings were
+    inflated in both apps; the desktop's hover went from 22.8 ms to 14–17 ms once cleaned
+    up. `close` now asks the browser to close over DevTools and then ends every Edge or
+    Chrome process whose command line names the check's profile. All numbers below are from
+    a clean machine.
+  - **Finding: headless Edge signed fresh profiles in and synced them** (Edge 158). The
+    Windows account's extensions installed themselves and opened tabs in front of the
+    check's page (a sync dialog, extension welcome pages, a sign-in page). The page turned
+    `hidden`: no animation frames, timers throttled. Scale runs hung ("no report within 600
+    s") or failed the tree and hover checks, and the extra renderers polluted memory. Fixed
+    in `browser.mjs`: `--disable-sync`, `--disable-extensions`, implicit sign-in and
+    Windows' occlusion tracker off, and Puppeteer's flags against background throttling.
+    `web-check.mjs` also brings the page to the front. Reports now carry `visibility`,
+    `pages` and `processes` (the browser's processes by type, private memory and working
+    set; Windows). Every run below was `visible`, with one page.
+  - **Finding: `web:lod` failed in 7 of 10 runs with the side module** (11 of 11 passed with
+    the static form), always at "multibody part: coarser while turning (slider 20)": the part
+    was drawn at its finest level.
+    - The cause is a race in the scenario, exposed by the side module's slower rebuild.
+      Opening a part starts an animated zoom to fit when the rebuild ends, and `lod.js`
+      picked Isometric within 50 ms of that.
+    - A standard view without "Zoom to fit when changing to standard views" (off by default)
+      animates from the current height (`ViewCamera.setView`), so it stopped the fit where it
+      had got to.
+    - Instrumented, the view height was 3–7 mm for the 95 mm part with the side module, and
+      14 mm with the static form. A fitted view is about 110 mm.
+    - `lod.js` now waits for the fit to end before choosing the view. The camera is
+      unchanged.
+    - The same thing happens to a user who picks a view within 0.35 s of opening a file
+      (question 6). A first fix in `camera.ts` (a view change keeps the zoom a running
+      transition is heading to) moved every later view in `lod.js`. Section 3's slider Off
+      at 16x then drew 2 of the hinge's 3 instances in every run, because the scenario's
+      zooms were tuned on the old behaviour. So it was taken out of W1e.
+    - After the fix: `web:lod` 10 of 10 with the side module and 5 of 5 with the static form, `native:lod` 5 of 5. The rare `native:lod` failure (one run in 30, "slider Off",
+      a missing instance) is a different check and was not seen in the browser.
+  - **Measurements: the 10 000-component scale assembly** (`target/scale`, 100 parts × 100
+    occurrences; Ryzen 7 7800X3D, 16 logical processors, RTX 5070 Ti). The desktop app is
+    the release build (D3D12, WebView2 158), 3 runs. The browser is headless Edge 158.0.4370.61 on
+    WebGPU with `vite preview`, a fresh profile and engine per run, and the default 8 host
+    workers, 3 runs per form. Ranges are min–max over runs; times in ms.
+
+    | `scale.js` | desktop app | browser, OCCT static | browser, OCCT side module |
+    |---|---|---|---|
+    | open (reply; 100 parts regenerated on 8 hosts) | 529–787 | 778–890 | 2 475–2 533 |
+    | open: first frame drawn | 600–868 | 973–1 084 | 2 676–2 729 |
+    | engine worker start (module, engine) | | 74–83 | 881–993 |
+    | open lightweight (reply / first frame) | 232–243 / 292–332 | 152–170 / 267–360 | 157 / 241–353 |
+    | resolve all lightweight (100 parts) | 129–139 | 113–123 | 136–141 |
+    | save (10 000 components) | 309–310 | 363–376 | 363–369 |
+    | rebuild, nothing changed (reply / of it transport) | 85–91 / 81–84 | 62–68 / 58–65 | 59–60 / 53–55 |
+    | rebuild, one part changed / ten parts | 91–94 / 108–109 | 82–91 / 117–132 | 92–94 / 132–135 |
+    | whole document from the engine (1.45 MB) | 96–102 | 69–72 | 65–68 |
+    | turn, slider 10: event to frame (median / p95) | 11.2–11.6 / 12–16 | 17.1–17.9 / 22–24 | 17.0–17.9 / 21–22 |
+    | turn, slider 10: renderer time per frame (median) | 4.1–4.2 | 9.1–9.2 | 9.1–9.3 |
+    | turn, LOD off: event to frame (median) | 16.7–17.0 | 20.5–21.1 | 20.4–21.6 |
+    | hover through the UI (median / p95) | 14.4–17.1 / 19–20 | 18.7–19.4 / 23–25 | 18.6–19.2 / 22–23 |
+    | direct pick, `NativeView.pick` (median / p95) | 3.6–3.8 / 4.4–8.3 | 8.1–8.5 / 10–11 | 8.2–8.6 / 10–11 |
+    | direct pick: of it in the render worker (median) | | 8.0–8.5 | 8.1–8.5 |
+
+    Memory at the end of the run:
+    - **Desktop app:** working set 272–273 MB (247 MB at open), plus the 8 host processes,
+      243–246 MB together. WebView2's processes are not counted.
+    - **Browser:** the engine worker's WebAssembly memory is 69 MB at open and 83 MB at the
+      end, each host worker's 16 MB (its peak too), and the page's JS heap 29–71 MB. That
+      is about 4 % of the 4 GB Chromium allows a worker, so the scale assembly does not
+      press it.
+    - **The browser's processes** (private memory): the page's renderer process, which
+      holds the page and all its workers, is 1 165–1 213 MB (static) or 1 958–1 967 MB
+      (side module). The GPU process is 523–574 MB in every run, and the browser process
+      about 120 MB.
+    - **Where it goes:** most of the renderer is each worker's compiled program, not its
+      WebAssembly memory. Host-worker counts below show it.
+
+    Host workers (`--hosts=<n>`; 0 regenerates in the engine worker itself; default is half
+    the logical processors, 8 here; one run each, the default three):
+
+    | hosts | static: open / first frame | static: ten parts | static: renderer MB | side: open / first frame | side: ten parts | side: renderer MB |
+    |---|---|---|---|---|---|---|
+    | 0 | 1 501 / 1 691 | 185 | 549 | 2 116 / 2 311 | 238 | 724 |
+    | 1 | 1 543 / 1 736 | 216 | 598 | 2 867 / 3 067 | 272 | 862 |
+    | 2 | 1 001 / 1 197 | 162 | 716 | 2 217 / 2 418 | 186 | 1 045 |
+    | 4 | 861 / 1 063 | 137 | 877 | 2 058 / 2 251 | 151 | 1 337 |
+    | 8 | 749 / 951 | 133 | 1 171 | 2 444 / 2 644 | 124 | 1 992 |
+    | 8 (default, 3 runs) | 778–890 / 973–1 084 | 117–132 | 1 165–1 213 | 2 475–2 533 / 2 676–2 729 | 132–135 | 1 958–1 967 |
+    | 16 | 884 / 1 081 | 119 | 1 881 | 3 704 / 3 900 | 138 | 3 200 |
+
+    - **Memory per host worker:** each one adds about 83 MB (static) or about 155 MB (side
+      module) to the renderer process, against 16 MB of WebAssembly memory. Each worker
+      loads and compiles its own copy of the program, and with the side module OCCT's 46 MB
+      `libocct.so` too. On the desktop a host process is about 30 MB.
+    - **Static form:** opening improves up to 4 to 8 hosts and is flat after that.
+    - **Side module:** each host's start (about 0.9 s, mostly compiling) costs more than
+      it saves. Opening is best with 0 to 4 hosts, and 16 hosts is the slowest. One host is
+      slower than none in both forms, because the engine waits for it to start.
+  - **Hover picks** (W1d decision 1: look at the worker path with the scale assembly). The
+    render worker now reports its own time per pick (`WebRenderClient.pickTimes`). The page
+    to worker and back costs nothing measurable: round trip and worker time differ by 0.1
+    ms or less. The browser's extra 4.5 ms per direct pick (8.1–8.6 ms against the desktop's
+    3.6–3.8) is all inside the worker: the pick pass on WebGPU, then the `mapAsync`
+    read-back, whose floor W1d measured at 2.8 ms on this machine. Through the UI the gap is
+    3–4 ms (19 ms against 14–17 ms), because the highlight frame dominates both. Answering
+    from the frame already drawn would save the pick pass but not the read-back (question
+    2).
+  - **Request-side document edits** (deferred "until W1", W1e to measure). The whole
+    10 000-component document comes from the engine in 65–72 ms in the browser (96–102 ms on
+    the desktop), and a rebuild with nothing changed is 59–68 ms against 85–91 ms. The
+    browser's `postMessage` is cheaper than the desktop's IPC, so the browser adds no reason
+    to do this sooner.
+  - **Out-of-core renderer** (deferred until after W1). The scale assembly uses 83 MB of the
+    engine worker's 4 GB, so it adds no urgency either; the renderer process's total (1.2 to
+    2 GB) depends on the number of workers, not on the model.
+  - **Checks:**
+    - Rust: `cargo test --workspace` with `OC_RENDER_REQUIRE_GPU=1`, workspace clippy `-D
+      warnings`.
+    - TypeScript: `npm run typecheck`; vitest (new: `workspace.test.ts`, three
+      `index.test.ts` tests); `npm run build`.
+    - Engine in WebAssembly: `npm run test:wasm` and `test:web-engine`, both forms;
+      `web:render-smoke`.
+    - Browser, both forms: `web:smoke`, `web:corpus` (`corpusDiffs: []`), `web:picking`,
+      `web:engine`, and the new `web:assembly` (all 248 checks, the desktop's count),
+      `web:configurations`, `web:lod`, `web:scale` and `web:files`.
+    - Desktop app, release build, the native scripts: `--smoke`, `--corpus`, `picking.js`,
+      `assembly.js`, `configurations.js`, `lod.js` and `scale.js`.
+    - Results: Rust **317 passed, 0 failed, 17 ignored**; clippy clean; typecheck clean;
+      vitest **168 passed**; `test:wasm` **248 passed, 0 failed, 18 ignored** in both forms;
+      `test:web-engine` and `web:engine` no failures; `web:corpus` `corpusDiffs: []` in both
+      forms; every browser report `visible` with one page.
+    - All passed in one run of everything in a row, except `web:lod` with the side module
+      (the finding above; it passes since). Native `--corpus` gave `corpusDiffs: []`.
+  - **Deviations.** Files beyond the package's list:
+    - `scripts/browser.mjs`: the two findings above.
+    - `crates/oc-app/scripts/{assembly,configurations,lod,scale,roundtrip}.js`:
+      `window.opencadInvoke`, `scale.js`'s hover section, and `lod.js`'s wait for the fit.
+    - `src/web/render.ts`, `render.worker.ts` and `render-protocol.ts`: pick times.
+    - `src/web/host.worker.ts` and `hosts.ts`: memory reports.
+    - `src/ui/Shell.tsx` and `styles.css`: the dialog.
+    - `src/main.tsx`: `?hosts=`.
+    - `CLAUDE.md`, `docs/ARCHITECTURE.md` and `docs/FEATURE_SPEC.md`.
+    No new dependency. No Rust changed.
+  - **For the owner.**
+    1. **Host workers in the browser.** Each host worker costs the renderer process 83 MB
+       (static) or 155 MB (side module), against about 30 MB per host process on the
+       desktop. With the side module, more than 4 hosts make opening slower. Options: keep
+       half the logical processors (W1b decision 2), or cap the browser at 4. Also open: a
+       follow-up that compiles the program once in the page and hands the compiled
+       `WebAssembly.Module` to each worker, which should remove most of both costs.
+       Recommendation: decide the cap with the LGPL form at W1f (cap at 4 if the side
+       module ships; keep half if static), and do the shared-compile follow-up after W1f.
+    2. **Hover picks: the browser's extra 4.5 ms is the WebGPU pick and read-back in the
+       render worker, not the worker hop.** Through the UI it is 19 ms against 14–17 ms at
+       10 000 components, and 11 ms against 6 ms for a part (W1d). A change to answer
+       hovers from the frame already drawn (an ID target written with every frame and read
+       back asynchronously) would save the pick pass but not the read-back, and would cost
+       every frame. Recommendation: accept as is and close W1d decision 1.
+    3. **The browser's own file commands are in the Open/Save dialog** (Choose Folder,
+       Reopen, Use Browser Storage, Import, Download), so the File menu stays the desktop
+       app's. Recommendation: keep it so.
+    4. **Only the app's file types are copied to the engine** (parts, assemblies and STEP,
+       plus all folders). Other files in a chosen folder stay out of the engine's memory.
+       Recommendation: keep it so, adding a type when a command reads it.
+    5. **Browsers without `showDirectoryPicker`** (Firefox, Safari) have browser storage
+       only, with import and download. Not checked here (Edge only). Recommendation: W1f's
+       fallback work checks them.
+    6. **A standard view picked while a zoom to fit runs stops the fit halfway** (finding
+       above; for example Isometric pressed just after opening a file). Recommendation: a
+       separate session makes view changes keep the zoom and target a running transition
+       is heading to (`camera.ts`, a few lines with a test, ready). It also retunes the
+       scenarios whose zooms depend on the old behaviour (`lod.js` section 3, and a check
+       of `assembly.js` and `picking.js`), on the desktop and in the browser.

@@ -26,6 +26,7 @@ import { AssemblyTree } from "../assembly/AssemblyTree";
 import { MatePM, MatePopup } from "../assembly/MatePM";
 import { MovePM } from "../assembly/MovePM";
 import { InterferencePM } from "../assembly/InterferencePM";
+import { FileDialogHost } from "./FileDialog";
 
 /** The native Open / Save As dialog (G1a: assemblies need real paths). Null when cancelled. */
 function pickFile(save: boolean, kinds: string[], name?: string) {
@@ -579,6 +580,8 @@ export function Shell({ app }: { app: App }) {
       {dialog === "material" && <MaterialDialog app={app} onClose={() => setDialog(null)} />}
       {dialog === "equations" && <EquationsDialog app={app} onClose={() => setDialog(null)} />}
       {dialog === "about" && <AboutDialog onClose={() => setDialog(null)} />}
+      {/* The browser's Open / Save As over the workspace (W1e); nothing in the desktop app. */}
+      <FileDialogHost />
     </div>
   );
 }

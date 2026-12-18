@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EngineIn, EngineOut } from "./protocol";
+import type { WorkFile } from "./workspace";
 import { WebEngine, isEngineCommand } from "./index";
 import { invoke, isNative, useWebIpc } from "../native/tauri";
 
@@ -97,5 +98,60 @@ describe("the browser's engine workers (W1b)", () => {
     await expect(r).resolves.toBe("text");
     expect(["engine_export_to", "asm_save", "app_write_text"].every(isEngineCommand)).toBe(true);
     expect(["view_frame", "app_info", "app_doc"].some(isEngineCommand)).toBe(false);
+  });
+});
+
+describe("the workspace and the engine worker (W1e)", () => {
+  const files: WorkFile[] = [{ path: "/work/a.ocpart", data: bytes("A") }, { path: "/work/sub", folder: true }];
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it("holds requests until a new engine worker has the workspace, in order", async () => {
+    let give!: (f: WorkFile[]) => void;
+    const workspace = { load: vi.fn(() => new Promise<WorkFile[]>((r) => (give = r))), flush: vi.fn(async () => {}) };
+    const { e, w } = engine({ workspace });
+    const first = e.invoke("app_read_text", { path: "/work/a.ocpart" });
+    const second = e.invoke("engine_clear_cache");
+    await tick();
+    expect(w.sent.map((m) => m.type)).toEqual(["start"]);
+    give(files);
+    await tick();
+    expect(w.sent.map((m) => m.type)).toEqual(["start", "mirror", "invoke", "invoke"]);
+    expect(w.last("mirror").files).toEqual(files);
+    expect(w.sent.filter((m) => m.type === "invoke").map((m) => (m as { cmd: string }).cmd)).toEqual(["app_read_text", "engine_clear_cache"]);
+    w.emit({ type: "reply", id: w.last("mirror").id, ok: true, json: bytes("null") });
+    for (const m of w.sent.filter((m) => m.type === "invoke")) w.emit({ type: "reply", id: (m as { id: number }).id, ok: true, json: bytes('"x"') });
+    await expect(first).resolves.toBe("x");
+    await expect(second).resolves.toBe("x");
+    // Once given, requests go at once; a restarted engine gets the workspace again.
+    const lost = e.invoke("engine_clear_cache");
+    expect(w.sent.at(-1)?.type).toBe("invoke");
+    w.emit({ type: "fatal", error: "RuntimeError: unreachable" });
+    await expect(lost).rejects.toMatch(/the engine stopped/);
+    expect(workspace.load).toHaveBeenCalledTimes(2);
+  });
+
+  it("writes what a request wrote to the workspace before answering it", async () => {
+    const order: string[] = [];
+    const workspace = { load: async () => [], flush: vi.fn(async () => void order.push("flushed")) };
+    const { e, w } = engine({ workspace });
+    await tick();
+    const saved = e.invoke("asm_save", {}).then((r) => (order.push("answered"), r));
+    const written = [{ path: "/work/a.ocasm", data: bytes("PK") }, { path: "/work/a.ocasm.tmp" }];
+    w.emit({ type: "reply", id: w.last("invoke").id, ok: true, json: bytes("{}"), files: written });
+    await expect(saved).resolves.toEqual({});
+    expect(workspace.flush).toHaveBeenCalledWith(written);
+    expect(order).toEqual(["flushed", "answered"]);
+    // A write the workspace refuses fails the request: a save must not say it saved.
+    workspace.flush.mockRejectedValueOnce(new Error("a.ocasm was not written to the folder parts: denied"));
+    const refused = e.invoke("app_write_text", { path: "/work/a.ocasm", text: "" });
+    w.emit({ type: "reply", id: w.last("invoke").id, ok: true, json: bytes("null"), files: written });
+    await expect(refused).rejects.toMatch(/not written to the folder parts/);
+  });
+
+  it("asks the page's dialog for paths", async () => {
+    const pickFile = vi.fn(async () => "/work/b.ocasm");
+    const { e } = engine({ pickFile });
+    await expect(e.invoke("app_pick_file", { save: true, kinds: ["assembly"], name: "b.ocasm" })).resolves.toBe("/work/b.ocasm");
+    expect(pickFile).toHaveBeenCalledWith({ save: true, kinds: ["assembly"], name: "b.ocasm" });
   });
 });

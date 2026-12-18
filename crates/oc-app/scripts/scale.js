@@ -16,12 +16,15 @@
 // - frames: a middle-button turn, per frame from the pointer event to the render thread having
 //   drawn it, and the render thread's own time per frame; at slider 10 (coarser while moving)
 //   and Off (the finest level);
+// - hover (W1e: the browser's pick path against the desktop's): 60 pointer moves over the
+//   instances, each until its pick is answered through the UI (`hoverMs`, as picking.js), and
+//   the same picks asked of the renderer directly (`pickMs`, as frames.js);
 // - save with caches, then a lightweight open of the saved file (the engine's parts forgotten
 //   first) and Mass Properties, which reads every part from its B-rep cache (G3c);
 // - the process' memory and thread count, and the geometry hosts' (G3b; `OC_GEOMETRY_HOSTS=0`
 //   runs the parts on threads in the app instead).
 const A = window.opencadAsm;
-const inv = window.__TAURI_INTERNALS__.invoke;
+const inv = window.opencadInvoke;
 const v = window.opencadView;
 const fails = [];
 const out = {};
@@ -211,6 +214,37 @@ try {
   out.turnOff = await turn(60);
   a.setOpt("performance.lod", 10);
   check("frames: drawn", out.turnSlider10.latency.n === 60 && out.turnOff.latency.n === 60, out.turnSlider10);
+
+  // ---------------------------------------------------------------- 3b. hover picks
+  a.viewHooks.orient("isometric");
+  await wait(1500);
+  await drawn();
+  {
+    const at = (i) => [W * (0.3 + 0.4 * ((i * 7) % 60) / 60), H * (0.35 + 0.3 * ((i * 13) % 60) / 60)];
+    const hover = [];
+    let hits = 0;
+    for (let i = 0; i < 60; i++) {
+      const t = performance.now();
+      ev("pointermove", at(i));
+      await v.settled();
+      hover.push(performance.now() - t);
+      if (a.hover) hits++;
+    }
+    const pick = [];
+    for (let i = 0; i < 60; i++) {
+      const [x, y] = at(i);
+      const t = performance.now();
+      await v.native.pick(v.cam, v.host, { x, y, filter: { only: null, edgesOnly: false }, wait: true, ray: "first", selector: false });
+      pick.push(performance.now() - t);
+    }
+    out.hover = { hoverMs: stat(hover), pickMs: stat(pick), hits };
+    // The browser's: the same picks' time in the render worker, and the round trip there.
+    const times = window.opencadWeb?.render?.pickTimes?.slice(-pick.length);
+    if (times?.length) out.hover.browser = { roundTripMs: stat(times.map((x) => x.totalMs)), renderWorkerMs: stat(times.map((x) => x.workerMs)) };
+    check("hover: picks find the instances", hits > 30, out.hover);
+    ev("pointermove", [2, 2]);
+    await v.settled();
+  }
 
   // ---------------------------------------------------------------- 4. save, lightweight open
   let t = performance.now();

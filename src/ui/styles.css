@@ -467,3 +467,21 @@ table.units tr.sec td { font-weight: 600; background: #fafafa; }
 .pm-item-x { position: absolute; right: 4px; color: #888; cursor: pointer; }
 .asm-swatch { display: inline-block; width: 10px; height: 10px; border: 1px solid #888; margin: 0 2px; }
 .pm-xyz input { width: 80px; }
+
+/* The browser's Open / Save As dialog over the workspace (OVERHAUL_PLAN W1e). */
+.modal.file-dialog { width: 720px; height: 500px; }
+.fd-bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border2); }
+.fd-crumbs { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; border: 1px solid #c8ccd2; padding: 2px 6px; background: #fff; }
+.fd-crumb { border: 0; background: transparent; padding: 0 2px; cursor: pointer; }
+.fd-crumb:hover { text-decoration: underline; }
+.fd-list { flex: 1; min-height: 0; overflow: auto; margin: 6px 10px; border: 1px solid #c8ccd2; background: #fff; }
+.fd-row { display: grid; grid-template-columns: 1fr 150px 70px; gap: 8px; padding: 2px 6px; cursor: default; user-select: none; }
+.fd-row.fd-head { position: sticky; top: 0; background: #f3f4f6; border-bottom: 1px solid #dde0e4; color: var(--muted); }
+.fd-row:not(.fd-head):hover { background: #e8f0fb; }
+.fd-row.sel { background: #cce0fa; }
+.fd-name { display: flex; align-items: center; gap: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fd-empty { padding: 8px; }
+.fd-fields { display: grid; grid-template-columns: 110px 1fr; gap: 4px 8px; align-items: center; padding: 0 10px 6px; }
+.fd-error { margin: 0 10px 6px; padding: 4px 8px; border: 1px solid #e0a0a0; background: #fff3f3; color: #a01010; white-space: pre-line; }
+.fd-foot { display: flex; align-items: flex-end; justify-content: space-between; border-top: 1px solid var(--border2); }
+.fd-ws { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 8px 10px; }

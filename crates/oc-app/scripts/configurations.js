@@ -6,7 +6,7 @@
 //
 // Part: a 60 × 40 × 10 block with a Ø20 hole (D1 on its sketch), and a 10 × 10 post 40 high
 // at a corner (Boss-Extrude2).
-const inv = window.__TAURI_INTERNALS__.invoke;
+const inv = window.opencadInvoke;
 const fails = [];
 const out = {};
 const check = (name, ok, detail) => {

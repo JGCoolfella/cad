@@ -578,7 +578,7 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
 - `src/web/`: `WebEngine` (`index.ts`) is Tauri's `invoke` in the browser: `engine_*`,
   `asm_*` and the text file commands go to the engine worker (`engine.worker.ts`), `view_*`
   to the render worker (W1c), the window's commands to stand-ins (no native dialogs:
-  `app_pick_file` answers null until the workspace, W1e). `src/native/tauri.ts` is the one
+  `app_pick_file` is the app's own dialog over the workspace, W1e). `src/native/tauri.ts` is the one
   seam (`useWebIpc`): with it installed `isNative()` is true and `NativeKernelClient`,
   `NativeView` and the assembly session run unchanged. Opt-in for now: `?engine=native`
   (`?module=` the program's URL); W1f makes it the web build's engine. Replies are the
@@ -601,10 +601,10 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   `RenderMesh::to_bytes`) to the mesh port `WebEngine` was given (the render worker's, W1c),
   or are dropped: natively the render thread takes them out of the `MeshStore`.
 - **Files:** the engine's file system is Emscripten's in memory; the program starts in
-  `/work`, where the workspace will be mirrored (W1e). Paths, `oc_asm::locate`, relative
-  component paths and `.ocasm` containers work there as on disk. An engine worker that
-  traps is started again (its open assembly, caches and `/work` are lost; the request that
-  stopped it is rejected).
+  `/work`, the workspace's copy (W1e, below). Paths, `oc_asm::locate`, relative component
+  paths and `.ocasm` containers work there as on disk. An engine worker that traps is
+  started again (its open assembly and caches are lost, the request that stopped it is
+  rejected; `/work` is given to it again from the workspace).
 - Checks under Node (`npm run test:web-engine`, `scripts/web-engine.mjs`): the workers
   bundled with Vite's esbuild and run on `worker_threads` behind a small `Worker` shim
   (`scripts/web-worker-shim.mjs`); the scenario is `src/web/check.ts` (round trips, the
@@ -675,6 +675,37 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   `--disable-gpu` gives SwiftShader's CPU adapter (the checks fail a SwiftShader adapter);
   `--use-angle=swiftshader` leaves `navigator.gpu` without an adapter and WebGL in software;
   `--disable-gpu --disable-software-rasterizer` removes WebGL too (`scripts/browser.mjs`).
+
+### Files, assemblies and configurations in the browser (OVERHAUL_PLAN W1e)
+- **The workspace** (`src/web/workspace.ts`) is the browser's disk: a folder of the user's
+  (`showDirectoryPicker`, read and write; the handle kept in IndexedDB, its permission asked
+  again by a click on the next visit) or the browser's own storage (OPFS, a `workspace`
+  folder there, with files imported and a file or a zip downloaded, `zip.ts`). Both are a
+  `FileSystemDirectoryHandle`, one code path. It lives in the page (W1b decision 4).
+- **The engine's copy.** The engine worker's `/work` gets every folder and every file the
+  engine reads (`.ocpart`, `.ocasm`, STEP) before its first request, after each restart, and
+  when the workspace changes (`WebEngine` holds requests until the copy is in). The worker
+  wraps Emscripten's `FS.close` (a file opened for writing), `FS.rename` and `FS.unlink` to see
+  what a request wrote, renamed or removed under `/work` (every write of Rust's `std::fs` goes
+  through them); the reply carries those files and `WebEngine` writes them to the workspace
+  **before it answers the request**, so a save has saved when it says so, and a write the
+  workspace refuses fails the request. Files changed in the folder by another program are
+  given to the engine again when the file dialog opens (`Workspace.sync`, by size and date).
+- **Open / Save As by path.** `app_pick_file` (the native app's Windows dialog) is answered in
+  the browser by `src/ui/FileDialog.tsx` over the workspace, with an engine path
+  (`/work/...`), so `Shell`'s native code paths (Open, Save, Save As, Insert Components,
+  Export, Save Modified Documents) run unchanged: the desktop app's commands by path, on the
+  engine's copy, written back to the workspace. The dialog also holds the browser's own
+  commands: Choose Folder…, Reopen <folder>, Use Browser Storage, Import Files…, Import
+  Folder…, Download.
+- **Assemblies and configurations** needed nothing of their own: `asm_*` requests, deferred
+  parts on host workers (W1b), meshes to the render worker (W1d) and files by path are the
+  desktop app's. The desktop app's `assembly.js`, `configurations.js`, `lod.js` and `scale.js`
+  run in the browser unchanged (`npm run web:assembly` … `web:scale`; `cwd` is `/work`, the
+  workspace filled first with the checkout's corpus assemblies or the scale assembly).
+  `app_process_stats` answers in the browser with the page's heap and every worker's
+  WebAssembly memory (`WebEngine.memory()`; Chromium allows 4 GB per worker).
+  `npm run web:files` checks the workspace and the dialog (`src/web/harness/files.js`).
 
 ### Electron app (frozen since F3)
 The Electron shell and the TypeScript engine get bug fixes only; new modelling goes into the

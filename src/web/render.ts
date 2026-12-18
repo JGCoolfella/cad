@@ -31,7 +31,13 @@ export function hasWebGpu(): boolean {
 
 export class WebRenderClient {
   private next = 1;
-  private waiting = new Map<number, { ok: (v: unknown) => void; fail: (e: Error) => void; parse: boolean }>();
+  private waiting = new Map<number, { ok: (v: unknown) => void; fail: (e: Error) => void; parse: boolean; t: number }>();
+  /**
+   * The last picks' times (W1e measurements, newest last, at most 500): from the request to
+   * its reply on this thread (`totalMs`), and in the render worker (`workerMs`: waiting for
+   * the frame the pick names, the GPU pick, its read-back); the rest is the two messages.
+   */
+  pickTimes: { totalMs: number; workerMs: number }[] = [];
   private drawnListeners: ((seq: number, cpuMs: number) => void)[] = [];
   /** The newest frame drawn (its `seq`). */
   drawnSeq = -1;
@@ -84,6 +90,10 @@ export class WebRenderClient {
       const w = this.waiting.get(m.id);
       if (!w) return;
       this.waiting.delete(m.id);
+      if (m.ms !== undefined) {
+        this.pickTimes.push({ totalMs: performance.now() - w.t, workerMs: m.ms });
+        if (this.pickTimes.length > 500) this.pickTimes.shift();
+      }
       if (m.error !== undefined) w.fail(new Error(m.error));
       else w.ok(w.parse && m.json !== undefined ? JSON.parse(m.json) : m.json);
     } else if (m.t === "drawn") {
@@ -95,7 +105,7 @@ export class WebRenderClient {
   private ask<T>(make: (id: number) => ToRender, parse = true): Promise<T> {
     const id = this.next++;
     return new Promise<T>((ok, fail) => {
-      this.waiting.set(id, { ok: ok as (v: unknown) => void, fail, parse });
+      this.waiting.set(id, { ok: ok as (v: unknown) => void, fail, parse, t: performance.now() });
       this.post(make(id));
     });
   }
