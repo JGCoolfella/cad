@@ -5084,3 +5084,38 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
        suspect) and whether users are affected? Recommended before the next release.
     Question 1 of W1a (the LGPL form) stays open; the browser numbers add to it: in Edge the
     side module costs the corpus 1.3–1.4× the static form and 0.9 s per worker start.
+- 2026-11-24 **`native:assembly` rename flake: cause found and fixed** (branch
+  `claude/intelligent-babbage-69bbef`; reviewed and merged 2026-12-18, typecheck and vitest
+  153/153 re-run; the `native:lod` cause below stays open as a follow-up after W1d).
+  - **Cause.** The tree's rename box committed only in `onBlur`; Enter called
+    `input.blur()`. Chromium dispatches no `blur` event while the page lacks focus
+    (`document.hasFocus()` false): `activeElement` moves to `<body>`, `onBlur` never runs,
+    the name stays `arm<1>` and `app.renaming` stays set (so later checks fail too, and
+    G1e's new assembly showed an input in its `i3` row, textContent "▸"). Instrumented runs on
+    WebView2 158.0.4370.33: rename failed in every run with `hasFocus: false`, passed with
+    `true`. Check-run windows are created without being activated, and since WebView2 158 the
+    page often has no focus then (157.0.4341.60 is still installed beside it; not compared).
+  - **Users.** Not affected in practice: typing into the box needs page focus, and with it
+    Enter's `blur()` does fire `blur`. Part features' rename (`FeatureTree.tsx`) had the same
+    pattern.
+  - **Fix.** `src/ui/renameBox.ts`: Enter commits and Escape cancels directly; each box ends
+    once (a `blur` after Enter or Escape does nothing). Used by `AssemblyTree.tsx` and
+    `FeatureTree.tsx`. `renameBox.test.ts` models Chromium's unfocused `blur()`; 3 of its 4
+    tests failed on the old behaviour.
+  - **Verified.** Instrumented runs with `hasFocus: false` now rename (3/3). `assembly.js`
+    looped 15 times with nothing else running: **15/15 passed**. An earlier loop of 15 had 5
+    failures in section 1 ("drag: the arm turned about the pin", "pick: hover a face of the
+    pin instance") while another session ran check scripts from the same `target` at the same
+    time: two always-on-top check windows at once. Not seen alone.
+  - **`native:lod`** (asked by the W1d review: "asm turn: a pick finds the pin as drawn",
+    "slider Off: the finest level while moving"): **not this cause**. Those counts come from
+    the render thread's GPU culling (`view_stats`), not the webview's focus. Alone, 1 failure
+    in 30 runs: "slider Off" frames drew 2 of 3 instances (`levels [2,0,0]`) for 7 frames,
+    then 3; the pick that found an edge fits the same missing pin. Hi-Z can only leave out
+    instances behind depth drawn in the same frame, so the pin's object entry (no mesh yet, or
+    a wrong placement) is the suspect, not occlusion. Open; an instrumented copy (instances per
+    frame, the pin's mesh handle, a redraw of the same camera on failure) passed 20/20.
+  - **Checks:** `cargo test --workspace` with `OC_RENDER_REQUIRE_GPU=1` 0 failed; workspace
+    clippy `-D warnings` clean; `npm run typecheck` clean; vitest 153/153; native scripts on the
+    release build: `--smoke` 7 faces, `--corpus` `corpusDiffs: []`, `picking.js`,
+    `configurations.js`, `lod.js` passed, `scale.js` `ok: true`.
