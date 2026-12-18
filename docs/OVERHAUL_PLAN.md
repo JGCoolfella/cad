@@ -4927,7 +4927,8 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
        and engine modules, kept only if it measurably shrinks them without changing a test.
     3. Hover picks in the browser at 5–7 ms: accepted.
 - 2026-11-24 **`native:assembly` rename flake: cause found and fixed** (branch
-  `claude/intelligent-babbage-69bbef`, not merged).
+  `claude/intelligent-babbage-69bbef`; reviewed and merged 2026-12-18, typecheck and vitest
+  153/153 re-run; the `native:lod` cause below stays open as a follow-up after W1d).
   - **Cause.** The tree's rename box committed only in `onBlur`; Enter called
     `input.blur()`. Chromium dispatches no `blur` event while the page lacks focus
     (`document.hasFocus()` false): `activeElement` moves to `<body>`, `onBlur` never runs,
