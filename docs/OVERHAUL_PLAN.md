@@ -4926,7 +4926,7 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
        (Binaryen, Apache-2.0, not shipped; licence in `THIRD_PARTY.md` then) for the renderer
        and engine modules, kept only if it measurably shrinks them without changing a test.
     3. Hover picks in the browser at 5–7 ms: accepted.
-- 2026-11-24 **W1d done: the browser checks** (branch `claude/w1d-browser-checks-7146c8`, on main 97c8cf5; not merged).
+- 2026-11-24 **W1d done: the browser checks** (branch `claude/w1d-browser-checks-7146c8`, on main 97c8cf5; reviewed and merged 2026-12-18 after the rename fix).
   - **Commits:** the smoke and corpus scenarios moved out of `smoke.rs` into
     `crates/oc-app/scripts/smoke.js` and `corpus.js` (`include_str!`; pure move, so both apps
     run the same text); a fix to `App.rebuild` the browser corpus found (below, its own
@@ -5084,6 +5084,23 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
        suspect) and whether users are affected? Recommended before the next release.
     Question 1 of W1a (the LGPL form) stays open; the browser numbers add to it: in Edge the
     side module costs the corpus 1.3–1.4× the static form and 0.9 s per worker start.
+  - **Review (2026-11-24 and 2026-12-18).** All checks re-run independently on the branch:
+    Rust 317 passed, clippy, typecheck, vitest, `test:web-engine`, `web:render-smoke`,
+    `web:smoke`, `web:corpus` (`corpusDiffs: []`), `web:picking`, `web:engine`, and the
+    native scripts. Re-run with the rename fix merged in: typecheck, vitest 156/156, native
+    smoke (7 faces), corpus (`corpusDiffs: []`), picking, configurations, `assembly.js` 8/8,
+    `lod.js` 6/6, and the four browser checks (hover pick median 11.2 ms) all passed.
+  - **Owner decisions (2026-12-18, "Yes, go ahead", accepting the reviewer's recommendations).**
+    1. Browser hover picks of 11 ms are accepted for now; W1e looks at the worker path with
+       the scale assembly.
+    2. A software WebGPU adapter counts as no WebGPU: the three.js fallback, with the reason
+       shown.
+    3. No GPU at all: W1f shows a message instead of throwing.
+    4. From W1f, `web:smoke`, `web:corpus` and `web:picking` join the release steps before
+       `npm run deploy:web`.
+    5. Done: the rename cause was found and fixed in its own session (entry below), merged
+       before W1d. The rare `native:lod` failure it ruled out stays open as a follow-up.
+    Question 1 of W1a (the LGPL form) stays open until W1f.
 - 2026-11-24 **`native:assembly` rename flake: cause found and fixed** (branch
   `claude/intelligent-babbage-69bbef`; reviewed and merged 2026-12-18, typecheck and vitest
   153/153 re-run; the `native:lod` cause below stays open as a follow-up after W1d).
