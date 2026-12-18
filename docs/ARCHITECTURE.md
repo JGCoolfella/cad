@@ -59,7 +59,7 @@ its internals. The goals that drive the design:
 | `src/render/viewport.ts` | Scene sync, GPU ID-buffer picking, mouse handling, highlights, planes, triad. |
 | `src/ui/*` | React components that mirror the SOLIDWORKS interface. |
 | `src/native/*` | The native desktop app's side of the UI: Tauri IPC, kernel client, scene sender (inactive in the browser and Electron). |
-| `src/web/*` | The browser on the native engine (W1, in progress): `render.ts` starts the render worker (`render.worker.ts`, `oc-web-render` on WebGPU) and answers the `view_*` commands, or reports the three.js fallback; `harness/` is the render worker's test page. |
+| `src/web/*` | The browser on the native engine (W1, in progress): `page.ts` starts both workers for `?engine=native`; `index.ts` is `invoke` there (`engine.worker.ts`, `host.worker.ts`); `render.ts` starts the render worker (`render.worker.ts`, `oc-web-render` on WebGPU) and answers the `view_*` commands, or reports the three.js fallback; `oracle.ts` the corpus oracle of the browser checks; `harness/` the render worker's and the engine checks' test pages. |
 | `desktop/main.cjs` | Electron shell for Windows (and macOS/Linux): GPU flags, `app://` protocol, smoke test. |
 | `crates/*` | Native engine (Rust, `docs/OVERHAUL_PLAN.md`), used by the native desktop app (`oc-app`, F2a) and, opt-in, the browser (`oc-web`, W1b); the browser and Electron builds still use the TypeScript engine by default: `oc-doc` document model, `oc-sketch` solver, `oc-kernel` geometry kernel trait, `oc-kernel-occt` its OCCT 8.0.1 implementation (C++ shim in `cpp/`; needs `OCCT_DIR`), `oc-mesh` display meshes in the renderer's buffer layout, `oc-naming` persistent names of faces, edges and vertices and reference resolution, `oc-graph` feature DAG, regeneration cache and every feature type on the kernel trait, `oc-render` the wgpu viewport renderer, `oc-view` the viewport's frame logic without a window (frames, picks, meshes, shared by the app's render thread and the browser's render worker), `oc-web-render` that renderer on WebGPU in the browser (wasm-bindgen), `oc-mate` the assembly mate solver, `oc-asm` assembly building, `oc-host` geometry host processes, `oc-engine` the engine thread's jobs and replies without a shell, `oc-app` the native desktop app (Tauri) on all of them, `oc-web` the engine as an Emscripten program for the browser's workers (`src/web/`). |
 | `src/assembly/*` | Assemblies in the native app (G1a–G1d): document types, the session (build, insert with a placement preview, drag, Move/Rotate Component, mates, undo, files, components edited from the assembly), SmartMates (`smart.ts`), Edit Part in context and in-context references (`context.ts`, `contextIds.ts`), the assembly FeatureManager (also the fly-out tree), the Mate PropertyManager and pop-up toolbar, the Move/Rotate Component and Interference Detection PropertyManagers. |
@@ -641,7 +641,40 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   (`src/web/harness/render.html`, served by Vite) in headless Edge or Chrome over the DevTools
   protocol: frames, picks, box selection, draw counts, a late mesh and 10 000 instances on the
   real GPU, then a run without `navigator.gpu` for the fallback; `SMOKE {...}` and
-  `web-render-smoke*.png`. The app's own scenarios in the browser are W1d's.
+  `web-render-smoke*.png`. The app's own scenarios in the browser: below (W1d).
+
+### The page on the native engine and the browser checks (OVERHAUL_PLAN W1d)
+- `?engine=native` (`src/main.tsx`, `src/web/page.ts`): the render worker starts first on a
+  canvas covering the window under the transparent UI (`html.native`, as in the desktop
+  app), then the engine worker, given the render worker's mesh port, so display meshes go
+  from one worker to the other (`{t: "mesh", handle, bytes}`, `RenderMesh::to_bytes`,
+  transferred) without the UI thread. `invoke` (the seam) sends `view_*` and `app_info` to
+  `WebRenderClient.command`, everything else of the engine to the engine worker.
+  `window.opencadWeb` says what the page runs on (`viewport.kind`: `webgpu`, or `three`
+  with the reason) and `window.opencadInvoke` is `invoke` in both apps, for scripts.
+  Without WebGPU (no `navigator.gpu`, no adapter, no device) the page says why and stays on
+  the TypeScript engine and the three.js viewport; W1f makes the fallback the three.js
+  viewport on the native engine's level-0 meshes.
+- `scripts/web-check.mjs` (`npm run web:smoke`, `web:corpus`, `web:picking`, `web:engine`;
+  `script --script=<file>`) runs the desktop app's check scenarios in headless Edge or
+  Chrome: it builds the engine program (`scripts/wasm.mjs web`, either OCCT form), the
+  renderer module and the web build with the checks' page (`src/web/harness/check.html`)
+  into `target/web-check/dist`, serves them with `vite preview` (the engine program at
+  `engine/`, the renderer at `web-render/`), and drives the page over the DevTools protocol
+  with Node's own WebSocket (`scripts/browser.mjs`, shared with `web-render.mjs`). The
+  scenarios are the desktop app's files (`crates/oc-app/scripts/smoke.js`, `corpus.js`,
+  `picking.js`, any `--script`), wrapped as `smoke.rs` wraps them, in a 1440 × 900 page at
+  scale 1 (the desktop window); reports `SMOKE {...}` (also in `<png>.log`) with the page's
+  facts (viewport, adapter, engine program, browser, OCCT form) and a screenshot. The corpus
+  report is compared with the oracle by `src/web/oracle.ts` (the rules of `check_corpus`).
+  `web:smoke` also runs without `navigator.gpu` and with no WebGPU adapter and checks the
+  fallback is reported; `web:engine` runs W1b's `src/web/check.ts` in the browser (`WEB {...}`).
+- **Headless WebGPU:** `--headless=new` alone gives WebGPU on the real GPU in Edge and
+  Chrome 157 on Windows (no flag; `--enable-unsafe-webgpu` changes nothing and turns on APIs
+  users lack). Off: `--disable-webgpu` and `--disable-features=WebGPU` do nothing;
+  `--disable-gpu` gives SwiftShader's CPU adapter (the checks fail a SwiftShader adapter);
+  `--use-angle=swiftshader` leaves `navigator.gpu` without an adapter and WebGL in software;
+  `--disable-gpu --disable-software-rasterizer` removes WebGL too (`scripts/browser.mjs`).
 
 ### Electron app (frozen since F3)
 The Electron shell and the TypeScript engine get bug fixes only; new modelling goes into the

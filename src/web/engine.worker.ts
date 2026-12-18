@@ -22,7 +22,7 @@ const MAX_ROUNDS = 8;
 
 let mod: OcWeb | null = null;
 let pool: HostPool | null = null;
-/** Where display meshes go (the render worker, W1c); without it they are dropped. */
+/** Where display meshes go (the render worker's port, W1d); without it they are dropped. */
 let meshes: MessagePort | null = null;
 /** Requests run one at a time, in arrival order. */
 let queue: Promise<unknown> = Promise.resolve();
@@ -52,7 +52,7 @@ async function serve(cmd: string, args: unknown): Promise<{ kind: number; bytes:
       // The meshes the request made leave the engine (natively the renderer takes them).
       for (const x of m.takeMeshes()) {
         const bytes = own(x.bytes);
-        meshes?.postMessage({ type: "mesh", handle: x.handle, bytes } satisfies MeshOut, [bytes]);
+        meshes?.postMessage({ t: "mesh", handle: x.handle, bytes } satisfies MeshOut, [bytes]);
       }
       return { ...r, stats };
     }

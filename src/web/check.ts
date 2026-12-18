@@ -1,8 +1,8 @@
 /**
  * The checks of the browser's engine workers (OVERHAUL_PLAN W1b), run under Node by
- * `scripts/web-engine.mjs` (W1d runs the browser's): requests round trip through the engine
- * worker, the corpus regenerates there to the oracle through the unchanged
- * `NativeKernelClient`, the corpus assemblies solve as recorded, several parts regenerate
+ * `scripts/web-engine.mjs` and in headless Chromium by `scripts/web-check.mjs` (W1d):
+ * requests round trip through the engine worker, the corpus regenerates there to the oracle
+ * (`oracle.ts`) through the unchanged `NativeKernelClient`, the corpus assemblies solve as recorded, several parts regenerate
  * on geometry host workers, and a host worker that traps, aborts, exits or hangs fails only
  * its part. Reports in the shape of the desktop app's checks; `failures` lists what is wrong.
  */
@@ -12,13 +12,14 @@ import { decodeBuild } from "../assembly/buildReply";
 import type { BuildReply } from "../assembly/types";
 import type { Feature } from "../core/types";
 import { WebEngine, type WebEngineOptions } from "./index";
+import { partDiffs, type Oracle } from "./oracle";
 
 export interface CorpusPart {
   name: string;
   /** The `.ocpart` file's text. */
   doc: string;
   /** `corpus/<name>.json`. */
-  oracle: { steps: { body?: OracleBody }[] };
+  oracle: Oracle;
 }
 
 export interface CheckInput {
@@ -38,36 +39,12 @@ interface AssemblyRecord {
   instances: Record<string, { state: string; free: number; position: number[] }>;
 }
 
-interface OracleBody {
-  volume: number;
-  area: number;
-  faces: number;
-  edges: number;
-}
-
 const DIED = "The geometry kernel stopped while rebuilding this part.";
 
 function stats(xs: number[]) {
   const s = [...xs].sort((a, b) => a - b);
   const q = (p: number) => s[Math.min(s.length - 1, Math.floor(p * s.length))];
   return { n: s.length, median: +q(0.5).toFixed(3), p95: +q(0.95).toFixed(3), min: +s[0].toFixed(3), mean: +(s.reduce((a, b) => a + b, 0) / s.length).toFixed(3) };
-}
-
-/** The final body the oracle expects (as `check_corpus` in `crates/oc-app/src/smoke.rs`,
- * with the correction recorded in section 8, E5) and the slack its rounding allows. */
-function expected(name: string, oracle: CorpusPart["oracle"]) {
-  const last = [...oracle.steps].reverse().find((s) => s.body)!.body!;
-  const round = (x: number) => (x === 0 ? 1e-9 : 0.5 * 10 ** (Math.floor(Math.log10(Math.abs(x))) - 5) * (1 + 1e-9));
-  const w: OracleBody & { slack: { volume: number; area: number } } = { ...last, slack: { volume: round(last.volume), area: round(last.area) } };
-  if (name === "through-mid-dir2") {
-    w.volume -= 100 * 114.288;
-    w.area -= 4 * 10 * 114.288;
-    w.faces -= 5;
-    w.edges -= 12;
-    w.slack.volume += 100 * 0.0005;
-    w.slack.area += 40 * 0.0005;
-  }
-  return w;
 }
 
 const enc = new TextEncoder();
@@ -141,10 +118,7 @@ export async function run(input: CheckInput) {
     const mp = await client.massProps(features);
     const got = { name: p.name, faces: r.mesh?.faces.length ?? 0, edges: r.mesh?.edges.length ?? 0, volume: mp?.volume ?? null, area: mp?.area ?? null, statuses: r.statuses.filter((s) => s.error || s.warning), ms: +ms.toFixed(1), engineMs: +r.timeMs.toFixed(1) };
     parts.push(got);
-    const w = expected(p.name, p.oracle);
-    for (const k of ["faces", "edges"] as const) if (got[k] !== w[k]) failures.push(`${p.name}: ${k} ${got[k]} vs oracle ${w[k]}`);
-    for (const k of ["volume", "area"] as const) if (!(Math.abs((got[k] ?? NaN) - w[k]) <= w.slack[k])) failures.push(`${p.name}: ${k} ${got[k]} vs oracle ${w[k]}`);
-    if (got.statuses.length) failures.push(`${p.name}: statuses ${JSON.stringify(got.statuses)}`);
+    failures.push(...partDiffs(p.name, p.oracle, got));
   }
   // A rebuild served from the regeneration cache: the round trip with a mesh reply.
   const cached: number[] = [];

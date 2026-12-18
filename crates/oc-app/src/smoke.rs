@@ -157,39 +157,11 @@ pub const DUMP: &str = "(() => { let d;
   window.__TAURI_INTERNALS__.invoke('smoke_dump', { json: JSON.stringify(d) });
 })();";
 
-/// The default scenario: the Electron smoke test's, plus the native adapter.
-const DEFAULT: &str = r#"
-    for (let i = 0; i < 60 && !a.kernelReady; i++) await wait(250);
-    a.select({ kind: "plane", id: "front" }); a.startSketch();
-    await wait(300);
-    const sk = a.sketch.data;
-    const P = (id, x, y) => sk.points[id] = { id, x, y };
-    P("b", 60, 0); P("c", 60, 40); P("d", 0, 40); P("cc", 30, 20);
-    [["l1","origin","b"],["l2","b","c"],["l3","c","d"],["l4","d","origin"]].forEach(([id,p1,p2]) => sk.entities[id] = { id, type: "line", p1, p2 });
-    sk.entities.k = { id: "k", type: "circle", c: "cc", r: 10 };
-    a.resolveSketch(); a.startExtrude(false);
-    await wait(1500); a.acceptPM();
-    await wait(1500); await settle(); a.viewHooks.orient("isometric");
-    await wait(800);
-    const mp = await a.kernel.massProps(a.activeFeatures());
-    return { kernel: a.kernelReady, faces: a.result?.mesh?.faces.length, volume: mp?.volume, rebuildMs: a.result?.timeMs, errors: a.result?.statuses.filter(s => s.error), gpu: await a.kernel.adapter?.() };
-"#;
+/// The default scenario (`scripts/smoke.js`, which the browser checks run too).
+const DEFAULT: &str = include_str!("../scripts/smoke.js");
 
-/// The corpus scenario: `parts` is injected as `[{ name, doc }]`.
-const CORPUS: &str = r#"
-    for (let i = 0; i < 60 && !a.kernelReady; i++) await wait(250);
-    const out = [];
-    for (const p of parts) {
-      a.loadDocument(p.doc, p.name + ".ocpart");
-      await wait(50); await settle();
-      const r = a.result;
-      const mp = await a.kernel.massProps(a.activeFeatures());
-      out.push({ name: p.name, faces: r?.mesh?.faces.length ?? 0, edges: r?.mesh?.edges.length ?? 0, volume: mp?.volume ?? null, area: mp?.area ?? null,
-        statuses: (r?.statuses ?? []).filter(s => s.error || s.warning), timeMs: r?.timeMs, dirty: a.dirty });
-    }
-    a.viewHooks.orient("isometric"); await wait(600);
-    return { parts: out, gpu: await a.kernel.adapter?.() };
-"#;
+/// The corpus scenario (`scripts/corpus.js`): `parts` is injected as `[{ name, doc }]`.
+const CORPUS: &str = include_str!("../scripts/corpus.js");
 
 /// The JavaScript to evaluate once the app is ready. It reports through `smoke_report`.
 pub fn script(args: &Args) -> std::io::Result<String> {
