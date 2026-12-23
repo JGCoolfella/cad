@@ -35,6 +35,9 @@ its internals. The goals that drive the design:
 └──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
+That is the frozen Electron app's layout. The native desktop app and the browser run the Rust
+engine instead (sections "Native desktop app" and "Engine on WebAssembly" below).
+
 ## Source map
 
 | Path | Responsibility |
@@ -59,9 +62,9 @@ its internals. The goals that drive the design:
 | `src/render/viewport.ts` | Scene sync, GPU ID-buffer picking, mouse handling, highlights, planes, triad. |
 | `src/ui/*` | React components that mirror the SOLIDWORKS interface. |
 | `src/native/*` | The native desktop app's side of the UI: Tauri IPC, kernel client, scene sender (inactive in the browser and Electron). |
-| `src/web/*` | The browser on the native engine (W1, in progress): `page.ts` starts both workers for `?engine=native`; `index.ts` is `invoke` there (`engine.worker.ts`, `host.worker.ts`); `render.ts` starts the render worker (`render.worker.ts`, `oc-web-render` on WebGPU) and answers the `view_*` commands, or reports the three.js fallback; `oracle.ts` the corpus oracle of the browser checks; `harness/` the render worker's and the engine checks' test pages. |
+| `src/web/*` | The browser on the native engine (W1; the web build's engine since W1f): `page.ts` starts both workers; `index.ts` is `invoke` there (`engine.worker.ts`, `host.worker.ts`); `render.ts` starts the render worker (`render.worker.ts`, `oc-web-render` on WebGPU) and answers the `view_*` commands, or reports the three.js fallback; `oracle.ts` the corpus oracle of the browser checks; `harness/` the render worker's and the engine checks' test pages. |
 | `desktop/main.cjs` | Electron shell for Windows (and macOS/Linux): GPU flags, `app://` protocol, smoke test. |
-| `crates/*` | Native engine (Rust, `docs/OVERHAUL_PLAN.md`), used by the native desktop app (`oc-app`, F2a) and, opt-in, the browser (`oc-web`, W1b); the browser and Electron builds still use the TypeScript engine by default: `oc-doc` document model, `oc-sketch` solver, `oc-kernel` geometry kernel trait, `oc-kernel-occt` its OCCT 8.0.1 implementation (C++ shim in `cpp/`; needs `OCCT_DIR`), `oc-mesh` display meshes in the renderer's buffer layout, `oc-naming` persistent names of faces, edges and vertices and reference resolution, `oc-graph` feature DAG, regeneration cache and every feature type on the kernel trait, `oc-render` the wgpu viewport renderer, `oc-view` the viewport's frame logic without a window (frames, picks, meshes, shared by the app's render thread and the browser's render worker), `oc-web-render` that renderer on WebGPU in the browser (wasm-bindgen), `oc-mate` the assembly mate solver, `oc-asm` assembly building, `oc-host` geometry host processes, `oc-engine` the engine thread's jobs and replies without a shell, `oc-app` the native desktop app (Tauri) on all of them, `oc-web` the engine as an Emscripten program for the browser's workers (`src/web/`). |
+| `crates/*` | Native engine (Rust, `docs/OVERHAUL_PLAN.md`), used by the native desktop app (`oc-app`, F2a) and the browser (`oc-web`, W1b, the web build's engine since W1f); the frozen Electron app still uses the TypeScript engine: `oc-doc` document model, `oc-sketch` solver, `oc-kernel` geometry kernel trait, `oc-kernel-occt` its OCCT 8.0.1 implementation (C++ shim in `cpp/`; needs `OCCT_DIR`), `oc-mesh` display meshes in the renderer's buffer layout, `oc-naming` persistent names of faces, edges and vertices and reference resolution, `oc-graph` feature DAG, regeneration cache and every feature type on the kernel trait, `oc-render` the wgpu viewport renderer, `oc-view` the viewport's frame logic without a window (frames, picks, meshes, shared by the app's render thread and the browser's render worker), `oc-web-render` that renderer on WebGPU in the browser (wasm-bindgen), `oc-mate` the assembly mate solver, `oc-asm` assembly building, `oc-host` geometry host processes, `oc-engine` the engine thread's jobs and replies without a shell, `oc-app` the native desktop app (Tauri) on all of them, `oc-web` the engine as an Emscripten program for the browser's workers (`src/web/`). |
 | `src/assembly/*` | Assemblies in the native app (G1a–G1d): document types, the session (build, insert with a placement preview, drag, Move/Rotate Component, mates, undo, files, components edited from the assembly), SmartMates (`smart.ts`), Edit Part in context and in-context references (`context.ts`, `contextIds.ts`), the assembly FeatureManager (also the fly-out tree), the Mate PropertyManager and pop-up toolbar, the Move/Rotate Component and Interference Detection PropertyManagers. |
 
 ## Key designs
@@ -539,21 +542,20 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   (`Regenerator::pin`, called by `engine_rebuild` with the active configuration). Display
   states hold every instance's look; the active one's looks live in the instances.
 
-### Engine on WebAssembly (OVERHAUL_PLAN W1; the browser build, in progress)
-- The browser build is moving to the native engine (plan section 6, "W1 design"). W1a: the
+### Engine on WebAssembly (OVERHAUL_PLAN W1; the browser build)
+- The browser build runs the native engine (plan section 6, "W1 design"; the default since W1f). W1a: the
   engine crates (`oc-doc`, `oc-sketch`, `oc-kernel`, `oc-kernel-occt`, `oc-naming`,
   `oc-mesh`, `oc-graph`, `oc-mate`, `oc-asm`) build for `wasm32-unknown-emscripten` with the
   pinned Emscripten (7.0.1), `cxx` and the C++ shim unchanged, and their tests run in
   WebAssembly under Node (`npm run test:wasm`, `scripts/wasm.mjs`). The renderer will be a
   separate `wasm32-unknown-unknown` module (wgpu's WebGPU backend needs wasm-bindgen).
 - OCCT 8.0.1 is built for WebAssembly by `crates/oc-kernel-occt/build-occt-wasm.cmd`
-  (static archives) and linked into one Emscripten **side module**, `libocct.so`
-  (`node scripts/wasm.mjs side`), that every engine program (an Emscripten main module,
-  `-sMAIN_MODULE=2`) loads at start: OCCT stays replaceable, as the installer's DLLs.
-  `oc-kernel-occt`'s build script links the side module when the install has it, else the
-  archives (`OC_WASM_LINK=static` forces them). Both forms pass the same tests; the static one
-  is about 1.36× faster and half the download, and whether it may ship with a relink kit
-  instead is the owner's decision (plan section 8, W1a).
+  (static archives). Since W1f the engine links them **statically** (about 1.36× faster and
+  half the download of the side module; owner decision, plan section 8 W1a) and ships a
+  relink kit (W1f, below). `OC_WASM_LINK=side` instead links one Emscripten **side module**,
+  `libocct.so` (`node scripts/wasm.mjs side`), that the engine program (an Emscripten main
+  module, `-sMAIN_MODULE=2`) loads at start; both forms pass the same tests, the web build
+  refuses the side form.
 - Results agree with native ones to the oracle's six figures (the corpus), but not bit for
   bit: musl's `sin`/`cos` round differently from the Windows runtime's in the last place, and
   OCCT's mesher then picks other (equivalent) triangulations. Tests that compare files
@@ -580,8 +582,8 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   to the render worker (W1c), the window's commands to stand-ins (no native dialogs:
   `app_pick_file` is the app's own dialog over the workspace, W1e). `src/native/tauri.ts` is the one
   seam (`useWebIpc`): with it installed `isNative()` is true and `NativeKernelClient`,
-  `NativeView` and the assembly session run unchanged. Opt-in for now: `?engine=native`
-  (`?module=` the program's URL); W1f makes it the web build's engine. Replies are the
+  `NativeView` and the assembly session run unchanged. The web build always installs it
+  (W1f); the desktop UI build in a browser (`npm run dev`) with `?engine=native`. Replies are the
   desktop app's: binary ones as transferred `ArrayBuffer`s, errors as their text.
 - **Parallel parts on host workers.** The engine worker cannot block on other workers (one
   thread, no shared memory), and `oc_asm`'s `Runner` is called inside a request. So the
@@ -611,7 +613,7 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   corpus through `NativeKernelClient` against the oracle, the corpus assemblies, every
   corpus part on host workers and in the engine alone, faulty host workers).
 
-### Renderer on WebGPU (OVERHAUL_PLAN W1c; the browser build, in progress)
+### Renderer on WebGPU (OVERHAUL_PLAN W1c; the browser build)
 - `oc-render` builds for `wasm32-unknown-unknown` with wgpu's WebGPU backend. The browser's
   GPU is never waited for: on that target the blocking calls (`Renderer::headless`,
   `pick`, `render_image`, `draw_stats`, `View::capture`) are compiled out; the device is
@@ -624,8 +626,8 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   (meshes synced into the renderer, queries waiting for their frame, the frame drawn into an
   off-screen target). Each caller owns its surface and presents: `oc-app`'s `view.rs` into
   the window's swapchain, `oc-web-render` into an `OffscreenCanvas`.
-- `oc-web-render` (wasm-bindgen, `node scripts/web-render.mjs build`; 1.0 MB, 220 KB with
-  Brotli) runs in a module worker (`src/web/render.worker.ts`) that draws into a canvas
+- `oc-web-render` (wasm-bindgen, `node scripts/web-render.mjs build`, then Binaryen's
+  `wasm-opt -O3`; 639 KB, 200 KB with Brotli) runs in a module worker (`src/web/render.worker.ts`) that draws into a canvas
   covering the window under the transparent UI, as the native swapchain lies under the
   webview. `src/web/render.ts` answers `view_frame`, `view_add_label`, `view_pick`,
   `view_box`, `view_stats` and `app_info` with Tauri's shapes, so `NativeView` runs
@@ -634,9 +636,7 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   names a mesh still on its way is drawn again when it arrives (the two channels are not
   ordered). The worker ticks the module after its messages and again while the GPU owes
   answers, which WebGPU resolves from the event loop.
-- Without WebGPU, `startViewport` reports the three.js fallback (the frozen viewport on the
-  engine's level-0 meshes, parts only, assemblies greyed with `FALLBACK_NOTE`); W1f switches
-  it on.
+- Without usable WebGPU, `startViewport` reports the three.js fallback (W1f, below).
 - `node scripts/web-render.mjs smoke` (`npm run web:render-smoke`) opens the harness
   (`src/web/harness/render.html`, served by Vite) in headless Edge or Chrome over the DevTools
   protocol: frames, picks, box selection, draw counts, a late mesh and 10 000 instances on the
@@ -644,7 +644,7 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   `web-render-smoke*.png`. The app's own scenarios in the browser: below (W1d).
 
 ### The page on the native engine and the browser checks (OVERHAUL_PLAN W1d)
-- `?engine=native` (`src/main.tsx`, `src/web/page.ts`): the render worker starts first on a
+- The page (`src/main.tsx`, `src/web/page.ts`; `?engine=native` before W1f): the render worker starts first on a
   canvas covering the window under the transparent UI (`html.native`, as in the desktop
   app), then the engine worker, given the render worker's mesh port, so display meshes go
   from one worker to the other (`{t: "mesh", handle, bytes}`, `RenderMesh::to_bytes`,
@@ -652,9 +652,7 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   `WebRenderClient.command`, everything else of the engine to the engine worker.
   `window.opencadWeb` says what the page runs on (`viewport.kind`: `webgpu`, or `three`
   with the reason) and `window.opencadInvoke` is `invoke` in both apps, for scripts.
-  Without WebGPU (no `navigator.gpu`, no adapter, no device) the page says why and stays on
-  the TypeScript engine and the three.js viewport; W1f makes the fallback the three.js
-  viewport on the native engine's level-0 meshes.
+  Without usable WebGPU the page keeps the native engine and draws with three.js (W1f, below).
 - `scripts/web-check.mjs` (`npm run web:smoke`, `web:corpus`, `web:picking`, `web:engine`;
   `script --script=<file>`) runs the desktop app's check scenarios in headless Edge or
   Chrome: it builds the engine program (`scripts/wasm.mjs web`, either OCCT form), the
@@ -667,12 +665,11 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   scale 1 (the desktop window); reports `SMOKE {...}` (also in `<png>.log`) with the page's
   facts (viewport, adapter, engine program, browser, OCCT form) and a screenshot. The corpus
   report is compared with the oracle by `src/web/oracle.ts` (the rules of `check_corpus`).
-  `web:smoke` also runs without `navigator.gpu` and with no WebGPU adapter and checks the
-  fallback is reported; `web:engine` runs W1b's `src/web/check.ts` in the browser (`WEB {...}`).
+  `web:smoke` also runs the fallbacks (W1f, below); `web:engine` runs W1b's `src/web/check.ts` in the browser (`WEB {...}`).
 - **Headless WebGPU:** `--headless=new` alone gives WebGPU on the real GPU in Edge and
   Chrome 157 on Windows (no flag; `--enable-unsafe-webgpu` changes nothing and turns on APIs
   users lack). Off: `--disable-webgpu` and `--disable-features=WebGPU` do nothing;
-  `--disable-gpu` gives SwiftShader's CPU adapter (the checks fail a SwiftShader adapter);
+  `--disable-gpu` gave SwiftShader's CPU adapter in 157, none in Edge and Chrome 159;
   `--use-angle=swiftshader` leaves `navigator.gpu` without an adapter and WebGL in software;
   `--disable-gpu --disable-software-rasterizer` removes WebGL too (`scripts/browser.mjs`).
 
@@ -706,6 +703,41 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   `app_process_stats` answers in the browser with the page's heap and every worker's
   WebAssembly memory (`WebEngine.memory()`; Chromium allows 4 GB per worker).
   `npm run web:files` checks the workspace and the dialog (`src/web/harness/files.js`).
+
+### The web build (OVERHAUL_PLAN W1f)
+- `npm run build:web` (`scripts/build-web.mjs`) builds the engine program
+  (`scripts/wasm.mjs web`, OCCT linked statically), the renderer (`scripts/web-render.mjs`)
+  and `vite build --mode web` into `dist-web/`: `engine/`, `web-render/`, `assets/` and
+  `licenses/` (OCCT's licence texts, the notices, the OCCT source archive, the relink kit,
+  an index linked from Help > About). `src/main.tsx` checks `import.meta.env.MODE === "web"`:
+  the web build always starts the page on the native engine. `vite.config.ts` resolves
+  `src/kernel/client|engine|kernel.worker` to an empty module in that mode (Vite emits worker
+  bundles before tree-shaking, so a dead import would still ship the worker and replicad's
+  WebAssembly); `build-web.mjs` fails if any of it is in `assets/`. The default build
+  (`dist/`) keeps the TypeScript engine for the Electron app.
+- **Relink kit (LGPL 2.1 section 6(a)).** On emscripten `oc-kernel-occt` links OCCT's
+  archives `static:-bundle`, so they stay out of its rlib. The release build captures the
+  program's link from rustc (`--print link-args -C save-temps`); `makeKit` copies the object
+  files and rlibs it names, writes the command with OCCT's folder and the output as
+  placeholders (`link.json`, with the published files' SHA-256) and adds `relink.mjs`,
+  `serve.mjs` and `README.txt` (`crates/oc-web/kit/`), zipped deterministically
+  (`scripts/zip.mjs`). Relinking against the same OCCT gives the published program byte for
+  byte (`npm run web:relink`, which then runs the corpus on it under Node and in the
+  browser). The page takes another engine with `?module=<url>` only from localhost, after
+  `window.confirm`.
+- **Viewports.** WebGPU with a hardware adapter: `oc-render` in the render worker. No
+  `navigator.gpu`, no adapter, or a software (fallback) adapter (`webGpuUnusable`,
+  `src/web/render.ts`): the frozen three.js viewport inside the page on the native engine's
+  level-0 `BodyMesh` (`NativeKernelClient`), parts only; assemblies are greyed with
+  `FALLBACK_NOTE` (`assembliesAvailable()` in `src/native/tauri.ts`: the native engine and a
+  native view). Neither WebGPU nor WebGL: the page shows `NO_GRAPHICS` where the viewport
+  would be; documents still open, regenerate and save. `web:smoke` checks all four (a
+  software adapter is imitated by an init script: Edge and Chrome 159 give none headless).
+- **Host workers:** half the logical processors (`hosts.ts`), `?hosts=` to change it.
+- **Deployment** (`scripts/deploy-web.sh`): `assets/` immutable for a year, the engine,
+  renderer and `index.html` revalidated (`no-cache`), `licenses/` for a day.
+  `engine/oc_web.wasm` (23 MB) is uploaded Brotli-compressed with `Content-Encoding: br`
+  (5.1 MB), because CloudFront compresses nothing over 10 MB.
 
 ### Electron app (frozen since F3)
 The Electron shell and the TypeScript engine get bug fixes only; new modelling goes into the
