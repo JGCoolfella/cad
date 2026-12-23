@@ -189,7 +189,7 @@ export class ViewCamera {
     const q = this.orientationFor(v.dir, v.up);
     this.viewName = name[0].toUpperCase() + name.slice(1);
     const fit = fitBox ? this.fitParams(fitBox, q) : null;
-    this.animateTo(q, fit?.target ?? this.target.clone(), fit?.height ?? this.height, animate ? duration : 0);
+    this.animateTo(q, fit?.target ?? this.headingTarget(), fit?.height ?? this.headingHeight(), animate ? duration : 0);
   }
 
   /** Normal To: look straight at a plane (sketch frame), keeping its X right and Y up. */
@@ -209,7 +209,7 @@ export class ViewCamera {
       if (Math.abs(this.orientationFor(v.dir, v.up).dot(q)) > 0.99999) this.viewName = name[0].toUpperCase() + name.slice(1);
     }
     const fit = fitBox ? this.fitParams(fitBox, q) : null;
-    this.animateTo(q, fit?.target ?? this.target.clone(), fit?.height ?? this.height, duration);
+    this.animateTo(q, fit?.target ?? this.headingTarget(), fit?.height ?? this.headingHeight(), duration);
   }
 
   /** Orient to look from an arbitrary direction (view selector facets). */
@@ -217,7 +217,7 @@ export class ViewCamera {
     const q = this.orientationFor(dir.toArray() as [number, number, number], up.toArray() as [number, number, number]);
     this.viewName = name;
     const fit = fitBox ? this.fitParams(fitBox, q) : null;
-    this.animateTo(q, fit?.target ?? this.target.clone(), fit?.height ?? this.height, duration);
+    this.animateTo(q, fit?.target ?? this.headingTarget(), fit?.height ?? this.headingHeight(), duration);
   }
 
   fitParams(box: THREE.Box3, q: THREE.Quaternion) {
@@ -236,6 +236,19 @@ export class ViewCamera {
   /** Orientation the view is heading to (the end of a running transition, else the current one). */
   targetQuat() {
     return (this.anim ? this.anim.q1 : this.quat).clone();
+  }
+
+  /**
+   * Where the view is heading to (the end of a running transition, else where it is): a view
+   * change that keeps the zoom keeps a zoom to fit still on its way, rather than stopping it
+   * halfway (a standard view pressed while an opened file's zoom to fit runs).
+   */
+  headingTarget() {
+    return (this.anim ? this.anim.tg1 : this.target).clone();
+  }
+
+  headingHeight() {
+    return this.anim ? this.anim.h1 : this.height;
   }
 
   zoomToFit(box: THREE.Box3, duration: number) {

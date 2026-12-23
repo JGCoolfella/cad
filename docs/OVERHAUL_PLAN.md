@@ -5401,6 +5401,35 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
        work.
     6. The zoom-to-fit interrupted by a standard view is fixed in a separate session
        (`camera.ts` and the scenarios tuned on the old behaviour), beside W1f.
+- 2026-12-24 **W1e decision 6: a view change no longer stops a running zoom to fit**
+  (branch `claude/wonderful-saha-850ba9`, beside W1f; reviewed and merged 2026-12-24: typecheck and vitest 170/170 re-run, its desktop and browser scenarios re-run with W1f merged on top).
+  - **The fix.** `ViewCamera.setView`, `normalTo` and `lookFrom` without a fit box now keep
+    the zoom and centre that a running transition is heading to (`headingHeight`,
+    `headingTarget`, as `targetQuat` already did for the orientation), not where it has got to.
+    So Isometric picked just after opening a file ends fitted. Before, the fit stopped where
+    it had got to and the part was left far too zoomed in. This affected the desktop app and
+    the browser. `src/render/camera.test.ts` (new) fails on the old code: height 7.8 against
+    the fit's 85.1.
+  - **Scenarios.** Only `lod.js` needed retuning.
+    - Section 3 now starts each zoom (1x, 4x, 16x) and "slider Off" from a fitted isometric
+      view. Before, the zooms piled up (4x, then 16x on top of that) and started from wherever
+      the earlier turns (about the pointer's point) had left the view. With the fix, that
+      left one of the hinge's instances off screen at "slider Off" (`levels [2,0,0]`).
+    - The means are now 1x `{1: 0, 10: 1.33, 20: 2}`, 4x `{0, 0.33, 1.33}`, 16x
+      `{0, 0, 0.33}`.
+    - Section 4 **drops** W1e's wait for the fit to end. It picks Isometric while the fit may
+      still run, as a user would, so the scenario now covers the fix end to end.
+    - `assembly.js` and `picking.js` passed unchanged. They pick views after the fit or fit
+      explicitly.
+  - **Checks.**
+    - Typecheck clean; vitest 170/170.
+    - Desktop release build: `lod.js` 14 of 15, `assembly.js` and `picking.js` passed.
+    - The one `lod.js` failure was "asm turn: a pick finds the pin as drawn": the plate was
+      found under the pin. This is the open rare flake from the W1d review (the pin missing
+      from a frame, 1 in 30 before). An instrumented copy of that turn and pick passed 12 of 12.
+    - Browser (`web-check.mjs`, headless Edge 159, every report `visible`): `web:lod` 5 of 5
+      with the side module and 5 of 5 with the static form; `web:assembly` and `web:picking`
+      passed.
 - 2026-12-24 **Owner decision: the LGPL form in the browser (W1a question 1).** The browser
   ships OCCT linked statically into the engine program, with a relink kit (LGPL 2.1 section
   6(a)): option (b) of W1a, as the reviewer recommended. W1e's scale numbers decided it: with

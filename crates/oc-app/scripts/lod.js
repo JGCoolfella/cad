@@ -78,6 +78,13 @@ const turn = async (steps = 8, hold = 0, during = null) => {
   return { frames, held, after, extra, releaseMs: Math.round(performance.now() - t) };
 };
 const setLod = (n) => a.setOpt("performance.lod", n);
+// The whole assembly in view, isometric: where each zoom of section 3 starts, so the zooms
+// do not depend on where earlier turns (about the pointer's point) and zooms left the view.
+const fitted = async () => {
+  a.viewHooks.orient("isometric");
+  a.viewHooks.fit();
+  await wait(900);
+};
 
 try {
   // ------------------------------------------------------------ 1. an assembly, turned
@@ -125,13 +132,12 @@ try {
   check("transition: full detail at the end", full(end), brief(end));
 
   // ------------------------------------------------------------ 3. the slider
-  // The hinge's parts have three levels; at a whole-assembly view slider 10 already draws
+  // The hinge's parts have three levels; at a whole-assembly view slider 20 already draws
   // the coarsest, so the slider is compared zoomed in too. More of the slider is never finer,
-  // and at some zoom strictly coarser.
+  // and at some zoom strictly coarser. Each zoom is from the fitted view.
   const means = {};
   for (const z of [1, 4, 16]) {
-    a.viewHooks.orient("isometric");
-    await wait(900);
+    await fitted();
     if (z > 1) {
       v.cam.zoomAt(z, C[0], C[1]);
       v.invalidate();
@@ -148,8 +154,7 @@ try {
   const m = Object.values(means);
   check("slider: more is never finer", m.every((x) => x[1] <= x[10] && x[10] <= x[20]), means);
   check("slider: 10 coarser than 1, 20 coarser than 10 (some zoom)", m.some((x) => x[1] < x[10]) && m.some((x) => x[10] < x[20]), means);
-  a.viewHooks.orient("isometric");
-  await wait(900);
+  await fitted();
   setLod(0);
   const t0 = await turn();
   check("slider Off: the finest level while moving", t0.frames.every((s) => s?.moving && s.lod === 0 && coarse(s) === 0 && total(s) === 3), t0.frames.map(brief));
@@ -170,10 +175,9 @@ try {
     a.loadDocument(text);
     await wait(100);
     for (let i = 0; i < 200 && (a.rebuilding || !a.result?.mesh); i++) await wait(50);
-    // Opening starts an animated zoom to fit when the rebuild ends; a standard view picked
-    // while it runs stops it where it has got to (W1e), so the part's size on screen (and so
-    // its level) would depend on how long the rebuild took.
-    for (let i = 0; i < 40 && v.cam.animating; i++) await wait(25);
+    // Opening starts an animated zoom to fit when the rebuild ends. The view is picked
+    // while it may still run, as a user would: the view change keeps the zoom the fit is
+    // heading to (before, it stopped the fit halfway and the part was drawn at level 0).
     a.viewHooks.orient("isometric");
     await wait(900);
   };

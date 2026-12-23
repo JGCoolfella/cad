@@ -89,7 +89,7 @@ and hands-on knowledge. Items marked 🔍 were not confirmed in the official doc
 | 3D View Selector (bevelled cube: 6 faces, 12 edges, 8 corners + floating panels for hidden faces) | ✅ | Shows with the Orientation flyout/dialog, Ctrl+Space alone; hover tints facet blue; click orients (respects "Zoom to fit when changing to standard views"). Native desktop app (F2b): drawn and picked by `oc-render` (`selector.rs`, a port of `viewSelector.ts`), no WebGL in the webview. |
 | Ctrl+1..8: Front, Back, Left, Right, Top, Bottom, Isometric, Normal To | ✅ | |
 | Normal To twice flips to the other side | ✅ | |
-| Animated view transitions | ✅ | Speed option. |
+| Animated view transitions | ✅ | Speed option. A view picked while one runs (Isometric just after opening a file, while its zoom to fit animates) keeps the zoom and centre that transition is heading to, not where it had got to. |
 | Auto-rotate normal to sketch plane on sketch creation | ✅ | Option. |
 | Orthographic default, Perspective toggle | ✅ | |
 | Display styles: Wireframe, HLV, HLR, Shaded with Edges, Shaded | ✅ | Also in the native renderer (`crates/oc-render`, OVERHAUL_PLAN F1), which draws the native desktop app's viewport (`crates/oc-app`, F2a). Plain lines (edges, hidden edges, sketches, axes) are 1.5 device px there (`Options::line_width`, F2b), the weight of Electron's WebGL lines; 1 px lines looked stippled under 4× MSAA. |
