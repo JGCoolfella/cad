@@ -16,7 +16,7 @@
 // 4. Parts: a multibody part coarsens while turning; a single-body part does not (SOLIDWORKS
 //    applies the option to assemblies and multibody parts), with the slider at 20.
 const A = window.opencadAsm;
-const inv = window.__TAURI_INTERNALS__.invoke;
+const inv = window.opencadInvoke;
 const v = window.opencadView;
 const V3 = v.cam.target.constructor;
 const fails = [];
@@ -170,6 +170,10 @@ try {
     a.loadDocument(text);
     await wait(100);
     for (let i = 0; i < 200 && (a.rebuilding || !a.result?.mesh); i++) await wait(50);
+    // Opening starts an animated zoom to fit when the rebuild ends; a standard view picked
+    // while it runs stops it where it has got to (W1e), so the part's size on screen (and so
+    // its level) would depend on how long the rebuild took.
+    for (let i = 0; i < 40 && v.cam.animating; i++) await wait(25);
     a.viewHooks.orient("isometric");
     await wait(900);
   };

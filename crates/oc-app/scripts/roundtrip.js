@@ -1,6 +1,6 @@
 // Usage: opencad --script=crates/oc-app/scripts/roundtrip.js --smoke=native-roundtrip.png (from the checkout).
 // W1b measurements in the desktop app: the same requests as src/web/check.ts, over Tauri IPC.
-const inv = window.__TAURI_INTERNALS__.invoke;
+const inv = window.opencadInvoke;
 const med = (x) => { const s = x.slice().sort((p, q) => p - q); return +s[s.length >> 1].toFixed(3); };
 const empty = [];
 for (let i = 0; i < 200; i++) { const t = performance.now(); await inv('engine_mass_props', { features: [] }); empty.push(performance.now() - t); }

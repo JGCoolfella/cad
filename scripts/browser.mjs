@@ -13,7 +13,7 @@
 // too; `--use-angle=swiftshader` (`NO_ADAPTER_FLAGS`) leaves `navigator.gpu` without an
 // adapter and WebGL on SwiftShader (a machine whose GPU the browser will not use for WebGPU).
 // A browser without the API at all is imitated by hiding `navigator.gpu` (`HIDE_WEBGPU`).
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -78,6 +78,25 @@ export async function devtools(url) {
 }
 
 /**
+ * The checks' page is the desktop app's window in front, alone: never hidden, never throttled.
+ * W1e found headless Edge's fresh profile signed in to the Windows user's account by itself
+ * and synced: the user's extensions installed and opened tabs in front of the check's (a
+ * sync dialog, extensions' welcome pages, a sign-in page), so the page turned `hidden`
+ * (animation frames stop, no frames reach the renderer, timers wake once a minute) and those
+ * tabs' renderers counted in the memory. Hence no sync, no implicit sign-in, no extensions;
+ * Chromium's Windows occlusion tracker off (it also hides windows, with the displays asleep);
+ * and Puppeteer's default flags against background throttling.
+ */
+const UNTHROTTLED = [
+  "--disable-sync",
+  "--disable-extensions",
+  "--disable-features=CalculateNativeWinOcclusion,msImplicitSignin,msEdgeSyncConsentFRE",
+  "--disable-background-timer-throttling",
+  "--disable-renderer-backgrounding",
+  "--disable-backgrounding-occluded-windows",
+];
+
+/**
  * Starts a fresh headless browser (its own profile, removed by `close`) with `flags` and
  * attaches to its tab. `s(method, params)` talks to the tab; `logs` collects the console
  * of the tab and of its workers (warnings and errors, uncaught exceptions), `version` is
@@ -85,14 +104,27 @@ export async function devtools(url) {
  */
 export async function launch({ flags = [], width = 1280, height = 800, workers = true } = {}) {
   const profile = mkdtempSync(join(tmpdir(), "oc-web-check-"));
-  const proc = spawn(findBrowser(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", `--window-size=${width},${height}`, ...flags, "about:blank"], { stdio: "ignore" });
+  const proc = spawn(findBrowser(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", `--window-size=${width},${height}`, ...UNTHROTTLED, ...flags, "about:blank"], { stdio: "ignore" });
+  // Edge's `msedge.exe` starts the browser as a child and exits at once (W1e, Edge 157 on
+  // Windows 11), so killing the spawned process killed nothing: every check left a whole
+  // browser running (GPU process, renderers, workers), and a batch of checks ran the machine
+  // out of memory. So: ask the browser to close, then end whatever still runs on the profile.
   const close = async (dt) => {
+    try {
+      await Promise.race([dt?.send("Browser.close"), new Promise((r) => setTimeout(r, 3000))]);
+    } catch {
+      // the connection closes as the browser goes
+    }
     try {
       dt?.close();
     } catch {
       // already closed
     }
     proc.kill();
+    if (process.platform === "win32") {
+      const leaf = profile.split(/[\\/]/).pop();
+      spawnSync("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${leaf}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`], { stdio: "ignore" });
+    }
     await new Promise((r) => setTimeout(r, 500));
     try {
       rmSync(profile, { recursive: true, force: true });
@@ -130,7 +162,7 @@ export async function launch({ flags = [], width = 1280, height = 800, workers =
     await s("Runtime.enable");
     await s("Page.enable");
     if (workers) await s("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
-    return { s, dt, logs, version, close: () => close(dt) };
+    return { s, dt, logs, version, profile, close: () => close(dt) };
   } catch (e) {
     await close(dt);
     throw e;

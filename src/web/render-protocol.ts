@@ -47,6 +47,7 @@ export type ToRender =
 export type FromRender =
   | { t: "ready"; info: RenderInfo; adapter: string }
   | { t: "failed"; error: string }
-  | { t: "reply"; id: number; json?: string; error?: string }
+  /** `ms`: a pick's time in the render worker, from its message to its reply (W1e measurements). */
+  | { t: "reply"; id: number; json?: string; error?: string; ms?: number }
   /** A frame was drawn (its commands submitted): its `seq` and CPU time since it arrived. */
   | { t: "drawn"; seq: number; cpuMs: number };

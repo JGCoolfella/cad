@@ -43,7 +43,7 @@
 //    activate), suppression and hide/show per configuration and display state, Mass
 //    Properties and Interference Detection of the active configuration, undo, save, reopen.
 const A = window.opencadAsm;
-const inv = window.__TAURI_INTERNALS__.invoke;
+const inv = window.opencadInvoke;
 const v = window.opencadView;
 const V3 = v.cam.target.constructor;
 const fails = [];

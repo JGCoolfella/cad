@@ -14,10 +14,28 @@
 //   node scripts/web-check.mjs picking    npm run web:picking   crates/oc-app/scripts/picking.js
 //   node scripts/web-check.mjs engine     npm run web:engine    W1b's src/web/check.ts in the
 //                                                               browser (`WEB {...}`)
+//   node scripts/web-check.mjs assembly   npm run web:assembly  crates/oc-app/scripts/assembly.js
+//   node scripts/web-check.mjs configurations                   configurations.js
+//                                         npm run web:configurations
+//   node scripts/web-check.mjs lod        npm run web:lod       lod.js
+//   node scripts/web-check.mjs scale      npm run web:scale     scale.js: the generated
+//                                                               10 000-component assembly (made
+//                                                               first in target/scale, natively,
+//                                                               as `npm run native:scale` does)
+//   node scripts/web-check.mjs files      npm run web:files     the browser's own: the workspace,
+//                                                               Open / Save / Save As by path in
+//                                                               its file dialog, import, the zip
+//                                                               download, an engine restart
+//                                                               (src/web/harness/files.js)
 //   node scripts/web-check.mjs script --script=<file.js> [--out=<png>]   any scenario file
 //
+// The scenarios' `cwd` is the engine's `/work`, the page's workspace (W1e): the browser's own
+// storage (OPFS) in the fresh profile of each run, filled first with the files the scenario
+// reads from the checkout (the corpus assemblies, the scale assembly), as the desktop app's
+// checks read them from the checkout.
+//
 // Options: --no-build (reuse the engine program, the renderer module and the web build),
-// --out=<png>. The OCCT form is the engine program's: OCCT as its side module (default when
+// --out=<png>, --hosts=<n> (geometry host workers; default half the logical processors). The OCCT form is the engine program's: OCCT as its side module (default when
 // it is built), or linked in with OC_WASM_LINK=static (`scripts/wasm.mjs`). OC_BROWSER names
 // the browser; OC_SMOKE_TIMEOUT the seconds a scenario may take (600, as the desktop app).
 // Builds: `node scripts/wasm.mjs web` (target/web/<side|static>), `node scripts/web-render.mjs
@@ -25,6 +43,8 @@
 // Exit code: 0 ok, 1 a failed check, 2 no report in time.
 import { createReadStream, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
+import { spawnSync } from "node:child_process";
+import { inflateRawSync } from "node:zlib";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { HIDE_WEBGPU, NO_ADAPTER_FLAGS, WEBGPU_FLAGS, evaluate, launch, until } from "./browser.mjs";
@@ -100,6 +120,9 @@ async function serve(engine) {
         configurePreviewServer(s) {
           s.middlewares.use(files("/engine/", engine));
           s.middlewares.use(files("/web-render/", renderDir));
+          // The checkout's files the scenarios read, for the workspace (`seed`).
+          s.middlewares.use(files("/seed/corpus/", join(root, "corpus")));
+          s.middlewares.use(files("/seed/target/scale/", join(root, "target", "scale")));
         },
       },
     ],
@@ -158,10 +181,82 @@ function corpus() {
 }
 
 /**
- * Opens the app (`?engine=native`) in a fresh headless browser, runs `body` and returns its
- * report with the page's facts, the screenshot `out` and the console's last lines.
+ * The browser's processes' memory (Windows; W1e measurements): working set and private bytes
+ * per process type (`renderer`, which runs the page and all its workers, `gpu-process`, the
+ * browser itself, ...), MB. Workers' compiled code and JavaScript heaps are in the renderer's
+ * figures, not in their WebAssembly memory.
  */
-async function runApp(base, { body, out, flags = WEBGPU_FLAGS, init = null }) {
+function browserMemory(profile) {
+  if (process.platform !== "win32") return null;
+  const ps = `Get-CimInstance Win32_Process -Filter "Name='msedge.exe' or Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${profile.replace(/'/g, "''")}*' } | ForEach-Object { $t = if ($_.CommandLine -match '--type=([a-z-]+)') { $matches[1] } else { 'browser' }; "$t $($_.WorkingSetSize) $($_.PrivatePageCount)" }`;
+  const r = spawnSync("powershell", ["-NoProfile", "-Command", ps], { encoding: "utf8" });
+  const out = {};
+  for (const line of (r.stdout ?? "").split(/\r?\n/).filter(Boolean)) {
+    const [t, ws, priv] = line.trim().split(" ");
+    const o = (out[t] ??= { n: 0, workingSetMb: 0, privateMb: 0, each: [] });
+    o.n++;
+    o.workingSetMb = Math.round(o.workingSetMb + Number(ws) / 2 ** 20);
+    o.privateMb = Math.round(o.privateMb + Number(priv) / 2 ** 20);
+    o.each.push(Math.round(Number(priv) / 2 ** 20));
+  }
+  // The largest renderer is the page's (its workers run in it); the others are the browser's own.
+  for (const o of Object.values(out)) o.each.sort((p, q) => q - p);
+  return out;
+}
+
+/** The workspace filled with `paths` (relative to the checkout, served under `/seed/`),
+ * through the page's workspace as a user's import would, before the scenario. */
+const SEED = (paths) => `(async () => { const w = window.opencadWeb && window.opencadWeb.workspace; if (!w) return JSON.stringify({ error: 'no workspace' });
+  const t0 = performance.now(); let bytes = 0;
+  await w.mkdir('target'); // the checkout's build folder, where the desktop scenarios save
+  for (const p of ${JSON.stringify(paths)}) { const r = await fetch('/seed/' + p); if (!r.ok) throw new Error(p + ': ' + r.status); const b = new Uint8Array(await r.arrayBuffer()); bytes += b.length; await w.write(p, b); }
+  return JSON.stringify({ files: ${paths.length}, bytes, ms: Math.round(performance.now() - t0), kind: w.kind }); })()`;
+
+/** Files of the checkout below `dir` (relative paths, `/`-separated). */
+const listed = (dir, keep = () => true) =>
+  readdirSync(join(root, dir))
+    .filter((f) => keep(f) && statSync(join(root, dir, f)).isFile())
+    .map((f) => `${dir}/${f}`);
+
+/** What `scale.js` reads: the generated assembly and its 100 parts (`target/scale`). */
+function scaleFiles() {
+  const dir = join(root, "target", "scale");
+  if (!existsSync(join(dir, "scale-10000.ocasm"))) {
+    console.error("making the scale assembly: cargo run -p oc-asm --release --example scale -- target/scale");
+    const r = spawnSync("cargo", ["run", "-p", "oc-asm", "--release", "--example", "scale", "--", "target/scale"], { cwd: root, stdio: "inherit", shell: process.platform === "win32" });
+    if (r.status !== 0) throw new Error("the scale assembly was not made");
+  }
+  return listed("target/scale", (f) => /^scale-(10000|p\d+)\.oc(asm|part)$/.test(f));
+}
+
+/** The entries of a zip archive (stored or deflated), to check the workspace's download. */
+function unzip(b) {
+  let end = b.length - 22;
+  while (end >= 0 && b.readUInt32LE(end) !== 0x06054b50) end--;
+  const n = b.readUInt16LE(end + 10);
+  let o = b.readUInt32LE(end + 16);
+  const out = {};
+  for (let i = 0; i < n; i++) {
+    const method = b.readUInt16LE(o + 10);
+    const size = b.readUInt32LE(o + 20);
+    const nameLen = b.readUInt16LE(o + 28);
+    const skip = b.readUInt16LE(o + 30) + b.readUInt16LE(o + 32);
+    const at = b.readUInt32LE(o + 42);
+    const name = b.subarray(o + 46, o + 46 + nameLen).toString("utf8");
+    const start = at + 30 + b.readUInt16LE(at + 26) + b.readUInt16LE(at + 28);
+    const body = b.subarray(start, start + size);
+    out[name] = method === 8 ? inflateRawSync(body) : Buffer.from(body);
+    o += 46 + nameLen + skip;
+  }
+  return out;
+}
+
+/**
+ * Opens the app (`?engine=native`) in a fresh headless browser, runs `body` and returns its
+ * report with the page's facts, the screenshot `out` and the console's last lines. `seed`:
+ * files of the checkout put into the workspace first.
+ */
+async function runApp(base, { body, out, flags = WEBGPU_FLAGS, init = null, seed = null }) {
   const t0 = Date.now();
   let report = {};
   let b;
@@ -172,12 +267,16 @@ async function runApp(base, { body, out, flags = WEBGPU_FLAGS, init = null }) {
     // size includes room for browser chrome).
     await s("Emulation.setDeviceMetricsOverride", { ...SIZE, deviceScaleFactor: 1, mobile: false });
     if (init) await s("Page.addScriptToEvaluateOnNewDocument", { source: init });
-    await s("Page.navigate", { url: `${base}/index.html?engine=native` });
+    // `--hosts=<n>`: geometry host workers (measurements; default half the logical processors).
+    await s("Page.navigate", { url: `${base}/index.html?engine=native${flag("hosts") ? `&hosts=${flag("hosts")}` : ""}` });
     await until(s, "!!window.opencad", 120_000);
+    // Our tab in front (a tab the browser opens of its own leaves ours hidden: no frames).
+    await s("Page.bringToFront");
     const page = JSON.parse(await evaluate(s, PAGE, 120_000, "the page's engine"));
+    if (seed?.length) report.seed = JSON.parse(await evaluate(s, SEED(seed), 300_000, "the workspace's files"));
     let timedOut = false;
     try {
-      report = JSON.parse(await evaluate(s, wrap(body), timeoutMs, "the scenario's report")) ?? {};
+      report = { ...(JSON.parse(await evaluate(s, wrap(body), timeoutMs, "the scenario's report")) ?? {}), ...(report.seed ? { seed: report.seed } : {}) };
     } catch (e) {
       timedOut = /^timeout/.test(e.message);
       const stuck = await evaluate(s, DUMP, 15_000).then(JSON.parse, (x) => String(x));
@@ -188,6 +287,11 @@ async function runApp(base, { body, out, flags = WEBGPU_FLAGS, init = null }) {
     report.engine = page.engine;
     report.viewport = page.size;
     report.engineStarts = await evaluate(s, "window.opencadWeb && window.opencadWeb.engine ? window.opencadWeb.engine.starts : 0");
+    // A hidden page draws nothing (browser.mjs' flags keep it visible): said in the report.
+    report.visibility = await evaluate(s, "document.visibilityState");
+    report.pages = (await b.dt.send("Target.getTargets")).targetInfos.filter((t) => t.type === "page").map((t) => t.url.slice(0, 60));
+    report.processes = browserMemory(b.profile);
+    report.workspace = JSON.parse(await evaluate(s, "JSON.stringify(window.opencadWeb && window.opencadWeb.workspace ? { kind: window.opencadWeb.workspace.kind, mirror: window.opencadWeb.engine.mirrorStats } : null)"));
     await new Promise((r) => setTimeout(r, 300));
     const shot = await s("Page.captureScreenshot", { format: "png" });
     writeFileSync(out, Buffer.from(shot.data, "base64"));
@@ -218,11 +322,42 @@ const smokeBody = (r) => r.faces === 7 && Math.abs((r.volume ?? 0) - 20858.407) 
 
 // ------------------------------------------------------------------ modes
 
+const assemblyFiles = () => listed("corpus/assemblies", (f) => /\.oc(part|asm)$/.test(f));
+const script = (n) => join(root, "crates", "oc-app", "scripts", n);
+
+/** The desktop app's scenarios run as they are, and the browser's own (W1e). `seed`: what the
+ * workspace holds first; `check`: failures read from the report beyond the scenario's own. */
+const SCENARIOS = {
+  assembly: { file: script("assembly.js"), seed: assemblyFiles },
+  configurations: { file: script("configurations.js") },
+  lod: { file: script("lod.js"), seed: assemblyFiles },
+  scale: { file: script("scale.js"), seed: scaleFiles },
+  files: {
+    file: join(root, "src", "web", "harness", "files.js"),
+    seed: assemblyFiles,
+    // The workspace's zip, as downloaded: every file there, the same bytes.
+    check: (r) => {
+      if (!r.zip) return r.exception ? [] : ["no zip in the report"];
+      const got = unzip(Buffer.from(r.zip.base64, "base64"));
+      const bad = [];
+      for (const [name, sha] of Object.entries(r.zip.files)) {
+        if (!got[name]) bad.push(`zip: ${name} missing`);
+        else if (got[name].toString("base64") !== sha) bad.push(`zip: ${name} differs`);
+      }
+      if (Object.keys(got).length !== Object.keys(r.zip.files).length) bad.push(`zip: ${Object.keys(got).length} entries, the workspace has ${Object.keys(r.zip.files).length}`);
+      r.zip = { bytes: Buffer.from(r.zip.base64, "base64").length, entries: Object.keys(got).length };
+      return bad;
+    },
+  },
+};
+
 async function main() {
-  if (!["smoke", "corpus", "picking", "engine", "script"].includes(mode)) {
-    console.error("usage: node scripts/web-check.mjs smoke|corpus|picking|engine|script [--script=<file.js>] [--out=<png>] [--no-build]");
+  if (!["smoke", "corpus", "picking", "engine", "script", ...Object.keys(SCENARIOS)].includes(mode)) {
+    console.error(`usage: node scripts/web-check.mjs smoke|corpus|picking|engine|${Object.keys(SCENARIOS).join("|")}|script [--script=<file.js>] [--out=<png>] [--no-build]`);
     return 2;
   }
+  // Made before the builds, natively (a failure says so before minutes of building).
+  const seeds = SCENARIOS[mode]?.seed?.() ?? null;
   const { engine, form } = await builds();
   const server = await serve(engine);
   const common = { app: version, occt: `8.0.1 ${form}`, form };
@@ -261,16 +396,18 @@ async function main() {
       emit(r, out);
       return r.timedOut ? 2 : bad ? 1 : 0;
     }
-    if (mode === "picking" || mode === "script") {
-      const file = mode === "picking" ? join(root, "crates", "oc-app", "scripts", "picking.js") : flag("script");
+    if (mode === "picking" || mode === "script" || SCENARIOS[mode]) {
+      const file = mode === "picking" ? join(root, "crates", "oc-app", "scripts", "picking.js") : SCENARIOS[mode] ? SCENARIOS[mode].file : flag("script");
       if (!file) throw new Error("--script=<file.js> needed");
       const name = mode === "picking" ? "picking" : file.replace(/^.*[\\/]/, "").replace(/\.js$/, "");
       const out = resolve(flag("out") ?? `web-${name}.png`);
       // As `--script=` in smoke.rs: the kernel waited for first.
       const body = `for (let i = 0; i < 80 && !a.kernelReady; i++) await wait(250);\n${readFileSync(file, "utf8")}`;
-      const r = { ...(await runApp(server.url, { body, out })), ...common };
+      const r = { ...(await runApp(server.url, { body, out, seed: seeds })), ...common };
+      const failures = SCENARIOS[mode]?.check?.(r) ?? [];
+      if (failures.length) r.failures = failures;
       emit(r, out);
-      return r.timedOut ? 2 : r.exception || !onWebGpu(r) ? 1 : 0;
+      return r.timedOut ? 2 : r.exception || failures.length || !onWebGpu(r) ? 1 : 0;
     }
     // engine: W1b's checks of the engine workers, in the browser.
     const out = resolve(flag("out") ?? "web-engine.png");
