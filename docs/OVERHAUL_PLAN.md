@@ -5137,7 +5137,7 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
     release build: `--smoke` 7 faces, `--corpus` `corpusDiffs: []`, `picking.js`,
     `configurations.js`, `lod.js` passed, `scale.js` `ok: true`.
 - 2026-12-18 **W1e: files and assemblies in the browser** (branch
-  `claude/w1e-browser-files-asm-093b4e`, not merged). The browser on the native engine
+  `claude/w1e-browser-files-asm-093b4e`; reviewed and merged 2026-12-24). The browser on the native engine
   (`?engine=native`, opt-in until W1f) opens, saves and saves as parts, assemblies and STEP
   by path, with assemblies and configurations as on the desktop. The desktop app's
   `assembly.js`, `configurations.js`, `lod.js` and `scale.js` run in the browser unchanged.
@@ -5372,3 +5372,28 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
        is heading to (`camera.ts`, a few lines with a test, ready). It also retunes the
        scenarios whose zooms depend on the old behaviour (`lod.js` section 3, and a check
        of `assembly.js` and `picking.js`), on the desktop and in the browser.
+  - **Review (2026-12-18).** No Rust changed, so the Rust tests, clippy and `test:wasm` were
+    not re-run. Re-run independently: typecheck, vitest 168/168, `npm run build`,
+    `test:web-engine` in both forms, `web:render-smoke`; in both forms `web:smoke`,
+    `web:corpus` (`corpusDiffs: []`), `web:picking`, `web:engine`, `web:assembly`,
+    `web:configurations`, `web:lod`, `web:files` and `web:scale`, every report `visible`;
+    `web:lod` 5 more of 5 with the side module; the desktop app's `--smoke` (7 faces),
+    `--corpus` (`corpusDiffs: []`), `picking.js`, `configurations.js`, `scale.js`,
+    `assembly.js` 3/3 and `lod.js` 3/3. All passed. The Edge processes after the run were the
+    same 26 as before it (the owner's own browser): the leak fix holds. Read: the worker's
+    write tracking (`close`/`rename`/`unlink`) and the page's write-back (a removal of a file
+    the workspace never had, such as a save's `.tmp`, is ignored).
+  - **Owner decisions (2026-12-24, "Merge, then W1f", accepting the reviewer's recommendations).**
+    1. The browser's host-worker count is decided with the LGPL form at W1f: at most 4 with
+       the side module, half the logical processors with the static form. Compiling the
+       program once in the page and sharing the `WebAssembly.Module` with every worker is a
+       follow-up after W1f.
+    2. Browser hover picks are accepted as they are; W1d decision 1 is closed.
+    3. The browser's own file commands stay in the Open/Save dialog; the File menu stays the
+       desktop app's.
+    4. Only the app's file types (parts, assemblies, STEP) and folders are copied to the
+       engine; a type is added when a command reads it.
+    5. Browsers without `showDirectoryPicker` (Firefox, Safari) are checked in W1f's fallback
+       work.
+    6. The zoom-to-fit interrupted by a standard view is fixed in a separate session
+       (`camera.ts` and the scenarios tuned on the old behaviour), beside W1f.
