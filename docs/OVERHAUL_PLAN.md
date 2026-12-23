@@ -568,7 +568,11 @@ The current app becomes the reference the new engine must match.
      module plus a **relink kit** (LGPL 2.1 section 6(a): the engine's object files and the
      link command, so a user can link a modified OCCT), which departs from section 4's
      "link dynamically" and needs the owner (W1a question 1). Both forms build and pass the
-     same tests; the choice is needed before W1f.
+     same tests. **Decided 2026-12-24 (owner): the browser ships the static form with a
+     relink kit** (the engine's object files and link command with each release, and a check
+     that relinks them with the OCCT archives and runs the corpus), for the browser only; the
+     desktop installer keeps OCCT's shared DLLs. W1f builds it and updates `CLAUDE.md`'s rule
+     and `docs/THIRD_PARTY.md` to match.
   3. **Where the engine runs.** Tauri's IPC is the one seam: `src/native/tauri.ts`'s `invoke`.
      In the browser `invoke` goes to `src/web/` instead, which routes `engine_*` and `asm_*`
      commands to the **engine worker** (the code of `oc-app`'s engine thread, moved to
@@ -5397,3 +5401,10 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
        work.
     6. The zoom-to-fit interrupted by a standard view is fixed in a separate session
        (`camera.ts` and the scenarios tuned on the old behaviour), beside W1f.
+- 2026-12-24 **Owner decision: the LGPL form in the browser (W1a question 1).** The browser
+  ships OCCT linked statically into the engine program, with a relink kit (LGPL 2.1 section
+  6(a)): option (b) of W1a, as the reviewer recommended. W1e's scale numbers decided it: with
+  the static form the 10 000-component assembly opens in 0.8–0.9 s against 2.5 s, and each
+  host worker costs the page about 83 MB against 155 MB. The rule "never ship a static OCCT
+  build" stays for the desktop installer. With W1e decision 1, the browser keeps half the
+  logical processors as host workers.
