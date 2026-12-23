@@ -12,7 +12,7 @@ P("b", 60, 0); P("c", 60, 40); P("d", 0, 40); P("cc", 30, 20);
 sk.entities.k = { id: "k", type: "circle", c: "cc", r: 10 };
 a.resolveSketch(); a.startExtrude(false);
 await wait(1500); a.acceptPM();
-await wait(1500); await settle(); a.viewHooks.orient("isometric");
+await wait(1500); await settle(); a.viewHooks.orient?.("isometric"); // none without a viewport (a browser with no WebGPU and no WebGL)
 await wait(800);
 const mp = await a.kernel.massProps(a.activeFeatures());
 return { kernel: a.kernelReady, faces: a.result?.mesh?.faces.length, volume: mp?.volume, rebuildMs: a.result?.timeMs, errors: a.result?.statuses.filter(s => s.error), gpu: await a.kernel.adapter?.() };

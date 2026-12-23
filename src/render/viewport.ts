@@ -29,7 +29,7 @@ import { SketchEditor, arrowHead, drawBox, type PointerInfo } from "../sketch/ed
 import { pointInPoly, sampleEntity, type Loop } from "../sketch/model";
 import type { ModelSnaps } from "../sketch/inference";
 import { NativeSelector, NativeView, type NativeHit, type PickOptions } from "../native/view";
-import { isNative } from "../native/tauri";
+import { hasNativeView } from "../native/tauri";
 
 /** Smallest closed area of a sketch containing a point (Selected Contours). */
 function smallestFace(faces: Loop[], p: Vec2): Loop | null {
@@ -147,7 +147,7 @@ export class Viewport {
 
   constructor(private host: HTMLElement, private app: App) {
     const o = app.options;
-    if (isNative()) this.native = new NativeView(app, () => this.invalidate());
+    if (hasNativeView()) this.native = new NativeView(app, () => this.invalidate());
     else {
       this.renderer = new THREE.WebGLRenderer({ antialias: o.performance.msaa, alpha: true, powerPreference: "high-performance", preserveDrawingBuffer: false, stencil: true });
       // Section View clips with a plane; caps are drawn with the stencil buffer.
@@ -1682,7 +1682,13 @@ export class Viewport {
     el.addEventListener("pointerdown", (e) => {
       // At once, also in the native app's queue: focus, capture, no middle-button autoscroll.
       this.overlay.focus();
-      this.overlay.setPointerCapture(e.pointerId);
+      // Capture fails for a pointer that is no longer active (Firefox also refuses synthetic
+      // events' ids); the press is handled anyway.
+      try {
+        this.overlay.setPointerCapture(e.pointerId);
+      } catch {
+        // no capture: drags that leave the graphics area end there
+      }
       if (e.button === 1) e.preventDefault();
       this.dispatch("down", e, this.onPointerDown);
     });

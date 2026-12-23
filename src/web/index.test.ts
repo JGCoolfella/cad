@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EngineIn, EngineOut } from "./protocol";
 import type { WorkFile } from "./workspace";
 import { WebEngine, isEngineCommand } from "./index";
-import { invoke, isNative, useWebIpc } from "../native/tauri";
+import { assembliesAvailable, assembliesNote, hasNativeView, invoke, isNative, isTauri, useWebIpc } from "../native/tauri";
 
 /** A stand-in engine worker: records what it is sent, answers what the test says. */
 class FakeWorker extends EventTarget {
@@ -98,6 +98,17 @@ describe("the browser's engine workers (W1b)", () => {
     await expect(r).resolves.toBe("text");
     expect(["engine_export_to", "asm_save", "app_write_text"].every(isEngineCommand)).toBe(true);
     expect(["view_frame", "app_info", "app_doc"].some(isEngineCommand)).toBe(false);
+  });
+
+  it("on WebGPU draws with oc-render and has assemblies; the three.js fallback runs the same engine without them (W1f)", () => {
+    const { e } = engine();
+    useWebIpc(e);
+    expect([isNative(), isTauri(), hasNativeView(), assembliesAvailable()]).toEqual([true, false, true, true]);
+    useWebIpc(e, { view: false });
+    expect([isNative(), hasNativeView(), assembliesAvailable()]).toEqual([true, false, false]);
+    expect(assembliesNote()).toMatch(/WebGPU/);
+    useWebIpc(undefined);
+    expect([isNative(), hasNativeView(), assembliesAvailable()]).toEqual([false, false, false]);
   });
 });
 

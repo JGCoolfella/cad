@@ -4,8 +4,8 @@ import type { App } from "../app/app";
 import { MATERIALS, materialByName } from "../core/materials";
 import { applyEquations, dimensionIndex } from "../core/equations";
 import { UNIT_INFO } from "../core/units";
+import { edition, editionName, versionText } from "../app/version";
 import { isNative } from "../native/tauri";
-import { editionName, versionText } from "../app/version";
 import { Icon } from "./icons";
 
 export function Dialog({ title, children, onClose, footer, wide }: { title: string; children: ReactNode; onClose: () => void; footer?: ReactNode; wide?: boolean }) {
@@ -339,9 +339,20 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
         {editionName()}
       </p>
       <p className="muted">
-        {isNative()
-          ? "Geometry kernel: Open CASCADE Technology 8.0.1 (LGPL 2.1 with the Open CASCADE exception), as replaceable DLLs in the program's folder. Third-party licences: THIRD_PARTY_NOTICES.txt in the same folder."
-          : "Geometry kernel: Open CASCADE Technology (LGPL) via replicad."}
+        {edition() === "native" ? (
+          "Geometry kernel: Open CASCADE Technology 8.0.1 (LGPL 2.1 with the Open CASCADE exception), as replaceable DLLs in the program's folder. Third-party licences: THIRD_PARTY_NOTICES.txt in the same folder."
+        ) : edition() === "browser" && isNative() ? (
+          <>
+            Geometry kernel: Open CASCADE Technology 8.0.1 (LGPL 2.1 with the Open CASCADE exception), linked into the engine program, with a relink kit to use a modified version. Licences,
+            third-party notices, OCCT's source and the relink kit:{" "}
+            <a href="licenses/index.html" target="_blank" rel="noreferrer">
+              licenses
+            </a>
+            .
+          </>
+        ) : (
+          "Geometry kernel: Open CASCADE Technology (LGPL) via replicad."
+        )}
       </p>
     </Dialog>
   );

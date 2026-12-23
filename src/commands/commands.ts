@@ -6,7 +6,7 @@ import type { App } from "../app/app";
 import type { Viewport } from "../render/viewport";
 import type { SketchTool } from "../sketch/editor";
 import type { RelationType } from "../core/types";
-import { isNative } from "../native/tauri";
+import { assembliesAvailable, assembliesNote, isNative } from "../native/tauri";
 
 export interface Command {
   id: string;
@@ -59,7 +59,7 @@ const inSketch = (c: Ctx) => !!c.app.sketch;
 const suppressTargets = (c: Ctx): { id: string; suppressed: boolean }[] => {
   if (c.app.sketch || c.app.pm) return [];
   if (c.app.asm) {
-    if (!isNative() || c.app.asm.inPM) return [];
+    if (!assembliesAvailable() || c.app.asm.inPM) return [];
     return selAsmItems(c).flatMap((id) => {
       const x = c.app.asm!.doc.instances.find((i) => i.id === id) ?? c.app.asm!.doc.mates.find((m) => m.id === id);
       return x ? [{ id, suppressed: !!x.suppressed }] : [];
@@ -74,9 +74,10 @@ const setSuppressedScoped = (c: Ctx, suppressed: boolean, scope: "this" | "all")
     else c.app.toggleSuppress(t.id, scope);
   }
 };
-/** Assemblies exist in the native app only (the browser and Electron builds run the frozen
- * TypeScript engine until W1), so their commands are greyed out elsewhere. */
-const inAsm = (c: Ctx) => isNative() && !!c.app.asm && !c.app.asm.inPM && !c.app.asm.placing;
+/** Assemblies need the native engine and its GPU renderer: the desktop app, or the browser on
+ * WebGPU. Their commands are greyed out elsewhere (the Electron app; the browser's three.js
+ * fallback, W1f). */
+const inAsm = (c: Ctx) => assembliesAvailable() && !!c.app.asm && !c.app.asm.inPM && !c.app.asm.placing;
 /** Instances and mates selected in the assembly FeatureManager, and the components of
  * faces, edges and vertices selected in the graphics area. */
 const selAsmItems = (c: Ctx) =>
@@ -92,7 +93,7 @@ const selPart = (c: Ctx) => {
   return inst && c.app.asm!.componentOf(inst)?.kind === "part" ? id : null;
 };
 /** A part is being edited in an assembly (G1d), with no sketch or PropertyManager open. */
-const editingInContext = (c: Ctx) => isNative() && !c.app.asm && !!c.app.asmStack[c.app.asmStack.length - 1]?.context;
+const editingInContext = (c: Ctx) => assembliesAvailable() && !c.app.asm && !!c.app.asmStack[c.app.asmStack.length - 1]?.context;
 const instanceHidden = (c: Ctx, id: string) => !!c.app.asm!.doc.instances.find((i) => i.id === id)?.hidden;
 const selMate = (c: Ctx) => selAsmItems(c).find((id) => c.app.asm!.doc.mates.some((m) => m.id === id)) ?? null;
 const instanceFixed = (c: Ctx, id: string) => !!c.app.asm!.doc.instances.find((i) => i.id === id)?.fixed;
@@ -178,7 +179,16 @@ export function flyoutCurrent(app: App, key: string): string {
 export const COMMANDS: Command[] = [
   // ------------------------------------------------------------ file
   { id: "file.new", label: "New", icon: "new", shortcut: "Ctrl+N", run: (c) => c.ui.newFile() },
-  { id: "file.newAssembly", label: "New Assembly", icon: "assembly", tip: "Creates a new assembly: parts and sub-assemblies placed and mated together.", run: (c) => c.ui.newAssembly(), enabled: () => isNative() },
+  {
+    id: "file.newAssembly",
+    label: "New Assembly",
+    icon: "assembly",
+    get tip() {
+      return `Creates a new assembly: parts and sub-assemblies placed and mated together.${assembliesAvailable() ? "" : ` ${assembliesNote()}`}`;
+    },
+    run: (c) => c.ui.newAssembly(),
+    enabled: () => assembliesAvailable(),
+  },
   { id: "file.open", label: "Open...", icon: "open", shortcut: "Ctrl+O", run: (c) => c.ui.openFile() },
   { id: "file.save", label: "Save", icon: "save", shortcut: "Ctrl+S", run: (c) => c.ui.saveFile(false) },
   { id: "file.saveAs", label: "Save As...", run: (c) => c.ui.saveFile(true) },
@@ -609,7 +619,7 @@ export const COMMANDS: Command[] = [
   { id: "asm.removeAppearance", label: "Remove Appearance", icon: "appearance", tip: "Returns the selected components to their default colour.", run: (c) => c.app.asm?.setColor(selInstances(c), undefined), enabled: (c) => inAsm(c) && selInstances(c).some((id) => !!c.app.asm!.doc.instances.find((i) => i.id === id)?.color) },
   { id: "asm.rename", label: "Rename tree item", run: (c) => { const id = selAsmItems(c)[0]; if (id) (c.app.renaming = id), c.app.changed(); }, enabled: (c) => inAsm(c) && selAsmItems(c).length === 1 },
   { id: "asm.isolate", label: "Isolate", icon: "hide", tip: "Shows only the selected components.", run: (c) => c.app.asm?.isolate(selInstances(c)), enabled: (c) => inAsm(c) && selInstances(c).length > 0 },
-  { id: "asm.exitIsolate", label: "Exit Isolate", icon: "showHide", tip: "Shows the components Isolate removed.", run: (c) => c.app.asm?.exitIsolate(), enabled: (c) => isNative() && !!c.app.asm?.isolated },
+  { id: "asm.exitIsolate", label: "Exit Isolate", icon: "showHide", tip: "Shows the components Isolate removed.", run: (c) => c.app.asm?.exitIsolate(), enabled: (c) => assembliesAvailable() && !!c.app.asm?.isolated },
   { id: "asm.properties", label: "Component Properties...", icon: "properties", tip: "Edits the component's name and suppression state.", run: (c) => { const id = selInstance(c); if (id) c.ui.showComponentProps(id); }, enabled: (c) => inAsm(c) && !!selInstance(c) },
   todo("asm.showHidden", "Show Hidden Components", "hide"),
   todo("asm.features", "Assembly Features", "cutExtrude"),
@@ -621,7 +631,7 @@ export const COMMANDS: Command[] = [
   { id: "asm.editComponent", label: "Edit Component", icon: "editSketch", tip: "Toggles between editing the selected part in the assembly and editing the assembly.", run: (c) => { if (editingInContext(c)) c.app.returnToAssembly(); else { const id = selPart(c); if (id) void c.app.editInContext(id); } }, enabled: (c) => (editingInContext(c) && !c.app.sketch && !c.app.pm) || (inAsm(c) && !!selPart(c)), checked: (c) => editingInContext(c) },
   { id: "asm.transparency", label: "Change Transparency", icon: "appearance", tip: "Makes the selected components transparent, or opaque again.", run: (c) => c.app.asm?.toggleTransparency(selInstances(c)), enabled: (c) => inAsm(c) && selInstances(c).length > 0 },
   { id: "asm.openPart", label: "Open Part", icon: "open", tip: "Opens the selected component's part or sub-assembly; Return to Assembly comes back.", run: (c) => { const id = selInstance(c); if (id) void c.app.openComponent(id); }, enabled: (c) => inAsm(c) && !!selInstance(c) },
-  { id: "asm.returnToAssembly", label: "Return to Assembly", icon: "assembly", tip: "Goes back to the assembly the open component was opened from, with its edits.", run: (c) => c.app.returnToAssembly(), enabled: (c) => isNative() && c.app.asmStack.length > 0 && !c.app.sketch && !c.app.pm && !c.app.asm?.inPM },
+  { id: "asm.returnToAssembly", label: "Return to Assembly", icon: "assembly", tip: "Goes back to the assembly the open component was opened from, with its edits.", run: (c) => c.app.returnToAssembly(), enabled: (c) => assembliesAvailable() && c.app.asmStack.length > 0 && !c.app.sketch && !c.app.pm && !c.app.asm?.inPM },
   todo("asm.newPart", "New Part", "part"),
   { id: "asm.smartMates", label: "SmartMates", icon: "mate", tip: "Mates components by dragging one onto another (Alt-drag), or from Move Component: double-click an entity, then click the one to mate it with.", run: (c) => { const s = c.app.asm; if (!s) return; if (!s.movePM) s.openMove(false); s.movePM!.smartMates = !s.movePM!.smartMates; if (!s.movePM!.smartMates) s.smart?.cancel(); c.app.changed(); }, enabled: inAsm, checked: (c) => !!c.app.asm?.movePM?.smartMates },
   // ------------------------------------------------------------ evaluate / tools

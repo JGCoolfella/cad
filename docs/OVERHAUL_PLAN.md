@@ -272,7 +272,7 @@ Rules:
 - **Since F3 the Electron app and the TypeScript engine (`desktop/`, `src/kernel/*`, the
   three.js viewport) are frozen: bug fixes only. New modelling goes into the Rust crates.**
   The shared React UI keeps changing. The Electron app stays buildable (`npm run desktop`,
-  `electron . --smoke`), and the browser build keeps the TypeScript engine until W1.
+  `electron . --smoke`); the browser build has run the native engine since W1f.
 
 Suggested stronger-model checkpoints (diff review only): after P2 (shell verdict), after
 E3 (kernel trait), after E6 (naming), after F3 (switch-over).
@@ -499,7 +499,7 @@ The current app becomes the reference the new engine must match.
 
 ### Phase W: browser (W1 before phase H, owner 2026-11-20)
 
-- [ ] **W1** — crates to WASM, kernel host as Web Worker with OCCT's WASM build, wgpu on
+- [x] **W1** — **done with W1f, 2026-12-24 (section 8).** — crates to WASM, kernel host as Web Worker with OCCT's WASM build, wgpu on
   WebGPU, same React UI; features needing vendor compute disabled. Too big for one session;
   designed and split on 2026-11-23 (design below, section 8 for the reasons and numbers):
   - [x] **W1a engine core on WebAssembly** — **done 2026-11-23 (section 8), merged.** — Emscripten
@@ -533,7 +533,7 @@ The current app becomes the reference the new engine must match.
     Save As by path, assemblies and configurations in the browser, `assembly.js`,
     `configurations.js`, `lod.js` and `scale.js` in the browser checks (memory and times of
     the 10 000-component assembly against the native app).
-  - [ ] **W1f switch the web build** — the browser build runs the native engine; the
+  - [x] **W1f switch the web build** — **done 2026-12-24 (section 8), merged 2026-12-24.** — the browser build runs the native engine; the
     fallback without WebGPU (below); the TypeScript engine (`src/kernel/*`, replicad and its
     23 MB OCCT 7 WebAssembly) leaves the web build; the web build's licence notices, OCCT
     source and replacement instructions; `deploy-web.sh` uploads the new files (the owner
@@ -5437,3 +5437,178 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
   host worker costs the page about 83 MB against 155 MB. The rule "never ship a static OCCT
   build" stays for the desktop installer. With W1e decision 1, the browser keeps half the
   logical processors as host workers.
+- 2026-12-24 **W1f: the web build switched to the native engine** (branch
+  `claude/w1f-switch-web-build-5552d7`; reviewed and merged 2026-12-24; not deployed: the owner deploys).
+  `npm run build:web` (`scripts/build-web.mjs`, into `dist-web/`) is the browser version: the
+  engine program with OCCT 8.0.1 linked in statically, the renderer, the UI in `vite build
+  --mode web`, and `licenses/`. The page starts on the native engine with no parameter.
+  - **The TypeScript engine is out of the web build.** Vite emits worker bundles while it
+    transforms, before tree-shaking, so a dead `import("./kernel/client")` still shipped
+    `kernel.worker` and replicad's 23 MB WebAssembly. `vite.config.ts` resolves
+    `kernel/client|engine|kernel.worker` to an empty module in mode `web`, and
+    `build-web.mjs` fails if either file is in `assets/`. The default build (`dist/`, for
+    Tauri's embedded UI and Electron) is unchanged. `main.tsx` imports `KernelClient`
+    statically again: Electron's `--smoke` reads `window.opencad` as soon as the page has
+    loaded, and an awaited dynamic import before `new App()` broke it (found by running it).
+  - **Relink kit (owner decision W1a question 1, option (b)).** On emscripten
+    `oc-kernel-occt` links OCCT's archives `static:-bundle`, so they stay out of its rlib.
+    The release build captures the program's link from rustc (`--print link-args -C
+    save-temps`, kept as `oc-web.link-args.json` for builds with nothing to compile);
+    `makeKit` (`scripts/wasm.mjs`) copies the 11 object files and 57 Rust libraries it names,
+    writes the command with OCCT's folder and the output as placeholders (`link.json`, with
+    the published files' SHA-256), and adds `relink.mjs`, `serve.mjs`, `README.txt` and
+    `build-occt-wasm.cmd` (`crates/oc-web/kit/`), zipped deterministically
+    (`scripts/zip.mjs`, no new dependency): **24.6 MB**. Relinking against the same OCCT
+    takes 66–72 s and gives the published `oc-web.js` and `oc_web.wasm` **byte for byte**.
+    `npm run web:relink` checks that, then runs the corpus on the relinked engine under Node
+    (17 parts) and in the browser through `?module=` (`corpusDiffs: []`). `?module=` is taken
+    only from localhost and after `window.confirm`: another engine runs with the page's
+    access to the workspace.
+  - **Licence material.** `licenses/` on the site: OCCT's two licence texts, the notices
+    (`node scripts/third-party-notices.mjs --web`: the crates of `oc-web` for
+    `wasm32-unknown-emscripten` and `oc-web-render` for `wasm32-unknown-unknown`, 96 crates, 4
+    UI packages, none missing, plus OCCT and the Emscripten runtime), the OCCT source archive
+    (45 MB), the kit, `RELINK.txt` and an index that Help > About links to. `CLAUDE.md`'s rule
+    is now the desktop installer's, with the browser as the one exception;
+    `docs/THIRD_PARTY.md` describes the kit.
+  - **Viewports.** WebGPU with a hardware adapter: `oc-render` as before. No
+    `navigator.gpu`, no adapter, or a software adapter (W1d decision 2: `isFallbackAdapter`,
+    or `info.isFallbackAdapter`): the three.js viewport on the native engine's level-0 meshes,
+    the reason in the console and `opencadWeb.viewport`; assemblies greyed with the note
+    (New Assembly, Open of an `.ocasm`, the assembly commands: `assembliesAvailable()`).
+    Neither WebGPU nor WebGL (W1d decision 3): "This browser cannot draw 3D graphics: it has
+    no WebGPU and no WebGL." where the viewport would be, and parts still open, rebuild and
+    save. `web:smoke` runs all four after the WebGPU run. Edge and Chrome 159 no longer give
+    SwiftShader's WebGPU adapter with any flag tried (`--disable-gpu`,
+    `--enable-unsafe-swiftshader`, `--use-webgpu-adapter=swiftshader`,
+    `forceFallbackAdapter`), so the software adapter is imitated by an init script
+    (`SOFTWARE_ADAPTER`, `scripts/browser.mjs`).
+  - **Host workers:** half the logical processors, unchanged (owner decision with the static
+    form).
+  - **Firefox (W1e decision 5).** `web-check.mjs --browser=firefox` drives headless Firefox
+    over WebDriver BiDi (`scripts/firefox.mjs`, Node's WebSocket, no new dependency).
+    Firefox 162 has no `showDirectoryPicker`, and headless it gets no WebGPU adapter (also
+    with `dom.webgpu.enabled`, `gfx.webgpu.ignore-blocklist` and a forced GPU process), so it
+    runs the three.js fallback. There `web:smoke`, `web:corpus` (`corpusDiffs: []`),
+    `web:picking` (all 19 checks) and `web:files` (31 checks: the browser's storage, no Choose
+    Folder in the dialog, assemblies refused with the note) pass. Two fixes came from it:
+    `viewport.ts` no longer lets a failed `setPointerCapture` abort a press (Firefox refuses
+    synthetic events' pointer ids; a real pointer that is gone would do the same), and the
+    check's wrapper adds the message to Firefox's stacks, which have none. **Safari was not
+    checked** (no Safari on Windows); it has no folder picker either, so it takes Firefox's
+    path.
+  - **Download** (first visit, as served; the licences are not loaded by the page):
+
+    | | before (the live site on 2026-12-24, the TypeScript engine) | after (W1f) |
+    |---|---|---|
+    | geometry engine WebAssembly | 22.9 MB, **sent uncompressed** | 23.0 MB raw, **5.14 MB** Brotli |
+    | UI JavaScript (main bundle) | 338 KB Brotli | 290 KB Brotli |
+    | kernel worker / engine glue, workers | 121 KB Brotli | 19 KB (`oc-web.js`) + 11 KB (page, workers, solver glue) |
+    | renderer (JS + WebAssembly) | — | 217 KB Brotli |
+    | sketch solver WebAssembly | — | 146 KB Brotli |
+    | CSS, HTML, favicon | 16 KB | 15 KB |
+    | **total** | **about 23.4 MB** | **5.84 MB** (25.8 MB raw) |
+
+    CloudFront compresses no file over 10 MB, so the old site sent replicad's WebAssembly
+    raw (5.0 MB if it had been compressed); `deploy-web.sh` now uploads `oc_web.wasm`
+    Brotli-compressed with `Content-Encoding: br`. Measured with Node's Brotli at quality 11;
+    CloudFront's own compression of the smaller files may be a little larger. The engine
+    shrank from 25.7 MB to 23.0 MB by building it without line tables (`debug =
+    "line-tables-only"` in the release profile made Emscripten keep function names,
+    `--profiling-funcs`); the renderer from 1011 KB to 639 KB raw (220 to 200 KB Brotli)
+    with Binaryen's `wasm-opt -O3` (W1c decision 2; a build tool from emsdk). The engine gets
+    no `wasm-opt` pass: Emscripten's `-O3` link already runs it, and a second pass would make
+    a relinked program differ from the published one.
+  - **Deployment** (`scripts/deploy-web.sh`, checked with `--dryrun`, nothing uploaded):
+    `assets/` immutable for a year; `engine/`, `web-render/` and `index.html` `no-cache`
+    (their names carry no hash); `licenses/` for a day, with `application/zip` and
+    `application/gzip`; the invalidation covers `/`, `/index.html`, `/engine/*`,
+    `/web-render/*` and `/licenses/*`.
+  - **Deviations.** Files beyond the package's list: `crates/oc-kernel-occt/build.rs`
+    (`static:-bundle`; the side form opt-in), `src/render/viewport.ts` (the pointer capture),
+    `src/app/version.ts` and `src/ui/Dialogs.tsx` (Help > About names the browser's OCCT and
+    links the licences), `src/commands/commands.ts`, `src/ui/Shell.tsx` and `styles.css` (the
+    note and the message), `crates/oc-app/scripts/smoke.js` (`viewHooks.orient?.`, absent
+    without a viewport), `src/web/harness/files.js` (the fallback's branches),
+    `scripts/third-party-notices.mjs`, `scripts/browser.mjs`, `scripts/web-engine.mjs`
+    (`--engine=`), `scripts/web-render.mjs` (`wasm-opt`) and `.claude/launch.json` (`web-preview`, `npm run preview`). `CLAUDE.md` had three backspace
+    characters where `\b` belonged in Windows paths (`.cargo\bin`, `oc-kernel-occt\build-occt…`):
+    repaired. No new dependency.
+  - **Checks** (all passed, one window at a time):
+    - Rust: `cargo test --workspace` with `OC_RENDER_REQUIRE_GPU=1` **317 passed, 0 failed,
+      17 ignored**; workspace clippy `-D warnings` clean, and for `wasm32-unknown-emscripten`
+      (`oc-kernel-occt`, `oc-engine`, `oc-web`).
+    - TypeScript: typecheck clean; vitest **170 passed** (new: the fallback's gating in
+      `index.test.ts`, `webGpuUnusable` in `render.test.ts`); `npm run build` (still with the
+      TypeScript engine, for Electron) and `npm run build:web` (without it).
+    - Engine in WebAssembly (static form, now the default): `test:wasm` **248 passed, 0
+      failed, 18 ignored**; `test:web-engine` no failures; `web:render-smoke` (after
+      `wasm-opt`) ok.
+    - Browser (Edge 159, the page with no parameter): `web:smoke` (WebGPU, then no
+      `navigator.gpu`, no adapter, a software adapter, no GPU: three, three, three, the
+      message), `web:corpus` `corpusDiffs: []`, `web:picking`, `web:engine`, `web:assembly`
+      (248 checks), `web:configurations`, `web:lod`, `web:files` (34 checks), `web:scale`
+      (10 000 components open in 744 ms, first frame 939 ms, 8 host workers);
+      `web:relink` (byte for byte, 17 parts under Node, `corpusDiffs: []` in the browser).
+    - Firefox 162 (headless, three.js): smoke, corpus `corpusDiffs: []`, picking, files.
+    - Desktop app, release build: `--smoke` (7 faces), `--corpus` (`corpusDiffs: []`),
+      `picking.js`, `assembly.js`, `configurations.js`, `lod.js`, `scale.js`. Electron
+      `--smoke` (7 faces, the TypeScript engine).
+    - `npm run preview` of `npm run build:web`: `http://localhost:4173/` with no parameter
+      runs OCCT 8.0.1 static on WebGPU, requests no `replicad*` or `kernel.worker*`, and serves
+      every file under `licenses/`.
+  - **For the owner.**
+    1. **Where the kit and the OCCT source are offered.** Both are served under
+       `licenses/` on the site (LGPL section 4 asks for the source "from the same place" as
+       the object code, and section 6(a) for the kit with it) and attached to each GitHub
+       release (`CLAUDE.md`'s release steps). They cost 70 MB of S3 and nothing to visitors
+       who do not ask for them. Recommendation: keep both places.
+    2. **`?module=` (a relinked engine).** Taken only from localhost, after a confirmation.
+       Users who want to serve the whole site themselves can put their engine in `engine/`.
+       Recommendation: keep it so.
+    3. **`.github/workflows/release.yml` does not attach the kit.** Not changed (section 5:
+       release workflows only with the owner). Recommendation: when Actions works again, add
+       `npm run build:web` and the kit zip to the release job; until then the local release
+       steps in `CLAUDE.md` attach it.
+    4. **The software adapter is imitated** in `web:smoke` because current Edge and Chrome
+       give none headless. Recommendation: accept; the check of the real path is
+       `webGpuUnusable`'s unit test with both forms of the flag.
+    5. **The engine ships without function names** (2.7 MB raw saved). A crash's stack in
+       the browser then shows `wasm-function[1234]` instead of Rust names. Recommendation:
+       accept; a named build is one environment variable away for a session that needs it
+       (`CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`).
+    6. **Safari is unchecked.** Recommendation: check it on a Mac when the native app is
+       packaged for macOS (same session), with the same `--browser` mechanism over
+       `safaridriver`'s WebDriver BiDi.
+  - **Review (2026-12-24),** with main and the camera fix (W1e decision 6) merged in, re-run
+    independently, one window at a time:
+    - Rust 317 passed, 0 failed, 17 ignored (`OC_RENDER_REQUIRE_GPU=1`); clippy clean.
+    - Typecheck, vitest 172/172, `npm run build`, `npm run build:web`. `dist-web/assets` has
+      no `replicad*` or `kernel.worker*`.
+    - `test:wasm` 248 passed, 0 failed; `test:web-engine` and `web:render-smoke` pass.
+    - Edge, the page with no parameter: `web:smoke` (WebGPU, three.js three times, the no-GPU
+      message), `web:corpus` `corpusDiffs: []`, `web:picking`, `web:engine`, `web:assembly`,
+      `web:configurations`, `web:files`, `web:scale`, and `web:lod` 5/5.
+    - `web:relink`: identical byte for byte, relinked in 60 s, no failures.
+    - Firefox: smoke, corpus `corpusDiffs: []`, picking, files.
+    - Desktop app: `--smoke` 7 faces, `--corpus` `corpusDiffs: []`, `picking.js`,
+      `configurations.js`, `scale.js`, `assembly.js` 3/3, `lod.js` 4/4. Electron `--smoke` 7
+      faces, no errors.
+    - No check browser was left running. `deploy-web.sh` was read, not run: the same bucket,
+      region and distribution, and new files go up before `index.html`.
+    - Review note: `engine/` and `web-render/` keep fixed names, so a page loaded between two
+      of a deploy's uploads could pair a new `oc-web.js` with an old `oc_web.wasm`. Putting
+      the version or a hash in their path would close that; a small follow-up.
+  - **Owner decisions (2026-12-24, "Merge and push", accepting the reviewer's
+    recommendations).**
+    1. The relink kit and the OCCT source are offered both under `licenses/` on the site and on
+       each GitHub release.
+    2. `?module=` stays limited to localhost, after a confirmation.
+    3. `release.yml` gains `npm run build:web` and the kit when Actions works again; until then
+       the local release steps attach the kit.
+    4. The imitated software adapter in `web:smoke` is accepted; `webGpuUnusable`'s unit test
+       covers the real flag.
+    5. The engine ships without function names.
+    6. Safari is checked on a Mac when the native app is packaged for macOS.
+    **W1 is complete.** The live site still runs the TypeScript engine until the owner
+    deploys (`npm run deploy:web`).

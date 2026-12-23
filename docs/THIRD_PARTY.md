@@ -109,26 +109,57 @@ safe, attach the OCCT 8.0.1 source archive to each GitHub release next to the in
   - **Static** (`build-occt … Static`, the default): used for development, tests and CI.
     Under LGPL 2.1 section 6 a statically linked binary may only be distributed together
     with what users need to relink it against a modified OCCT (our object files or
-    sources). **Do not ship static builds** unless that is provided.
-  - **Shared** (`build-occt … Shared`): the shipping configuration the plan requires
-    (section 4: link dynamically). Verified on Windows (2026-11-13): the full
+    sources). **The desktop installer never ships a static build** (`scripts/dist-native.mjs`
+    refuses one). The browser build is the one exception, with a relink kit (below, W1f).
+  - **Shared** (`build-occt … Shared`): the desktop's shipping configuration (plan section 4:
+    link dynamically). Verified on Windows (2026-11-13): the full
     `oc-kernel-occt` test suite passes against the DLLs (`win64/vc14/bin` on `PATH`).
     Installers (F3) must ship the OCCT DLLs or shared objects and their licence texts, and
     keep them replaceable. **Done for Windows in F3** (above, "The Windows installer"): the
     shared install is `C:\occt\install-8.0.1-shared` on the dev machine (`OCCT_SHARED_DIR`),
     and `scripts/dist-native.mjs` refuses a static build.
   - **WebAssembly** (W1a, plan section 8): `build-occt-wasm.cmd` builds the same modules
-    as static archives with Emscripten; `scripts/build-occt-side.mjs` (`node scripts/wasm.mjs
-    side`) links them into one Emscripten **side module**, `lib/libocct.so` (served to
-    browsers as its own file), which the engine, an Emscripten main module, loads at start:
-    dynamic linking, as the installer's DLLs. A user replaces it with any OCCT 8.0.1 built by
-    those two steps with the same Emscripten. Engine tests may link the archives instead
-    (`OC_WASM_LINK=static`, or before the side module exists); **do not ship that build**
-    unless the owner decides for the relink-kit route (LGPL 2.1 section 6(a); plan section 8,
-    W1a question 1: static is about 1.36× faster and half the download).
-    The browser build (W1f) must serve OCCT's two licence texts and the notices, and the
-    OCCT source archive goes with each release as for the installer.
+    as static archives with Emscripten. **The browser build links them statically into the
+    engine program** (`oc_web.wasm`; owner decision 2026-12-24, plan section 8 W1a question
+    1, option (b): about 1.36× faster and half the download of the side module) and ships a
+    **relink kit** for LGPL 2.1 section 6(a) (below). `scripts/build-occt-side.mjs` (`node
+    scripts/wasm.mjs side`) can still link them into one Emscripten side module,
+    `lib/libocct.so`, loaded by the engine at start (`OC_WASM_LINK=side`, dynamic linking);
+    the engine tests run either form, the web build refuses the side form.
 - Version pinned: the build fails on any OCCT other than 8.0.1.
+
+### The browser build and its relink kit (W1f)
+
+`npm run build:web` (`scripts/build-web.mjs`, into `dist-web/`) serves, beside the page:
+
+| What | Where on the site | Notes |
+|---|---|---|
+| The engine program, OCCT 8.0.1 linked in | `engine/oc-web.js`, `engine/oc_web.wasm` | Emscripten 7.0.1, `-O3`. |
+| OCCT's licence texts | `licenses/LICENSE_LGPL_21.txt`, `licenses/OCCT_LGPL_EXCEPTION.txt` | From the WebAssembly OCCT install. |
+| The notices | `licenses/THIRD_PARTY_NOTICES.txt` | `node scripts/third-party-notices.mjs --web`: the Rust crates of `oc-web` (`wasm32-unknown-emscripten`) and `oc-web-render` (`wasm32-unknown-unknown`), the UI's npm packages, OCCT and the Emscripten runtime. |
+| The OCCT source | `licenses/occt-8.0.1-source.tar.gz` | The upstream archive (`OCCT_SOURCE_ARCHIVE`, default `C:\occt\dl\occt-8.0.1.tar.gz`), served "from the same place" (LGPL section 4); also attached to each GitHub release. |
+| The relink kit | `licenses/opencad-web-relink-kit-<version>.zip`, `licenses/RELINK.txt` | LGPL 2.1 section 6(a); also attached to each GitHub release. |
+| An index of the above | `licenses/index.html` | Linked from Help > About. |
+
+**The kit** (`scripts/wasm.mjs` `makeKit`, `crates/oc-web/kit/`): the engine's own object files
+and Rust libraries exactly as the published program's link used them (`obj/`, `lib/`), the
+link command (`link.json`, captured from rustc with `--print link-args`; OCCT's library
+folder and the output are placeholders), `relink.mjs` (runs Emscripten's `em++` with that
+command against any OCCT 8.0.1 install for WebAssembly), `serve.mjs` and `README.txt` (how to
+build OCCT for WebAssembly with the same flags, relink, and run the result). The OCCT
+archives are not in the rlib (`static:-bundle`, `crates/oc-kernel-occt/build.rs`), so the
+relink takes the user's. Relinking against the unmodified OCCT gives the published program
+**byte for byte** (`link.json` has its SHA-256); `npm run web:relink` checks that and runs the
+corpus on the relinked engine under Node and in the browser. The site loads a relinked
+engine with `?module=<url>`, from this computer only (localhost) and after the user agrees.
+
+**Build tools** (not shipped): Binaryen's `wasm-opt` (Apache-2.0; emsdk's
+`upstream/bin/wasm-opt.exe`) optimises the renderer's module (`scripts/web-render.mjs`,
+`OC_WASM_OPT=off` skips it); the engine is optimised by Emscripten's own link.
+
+The browser build no longer contains the TypeScript engine (`src/kernel/*`, replicad,
+replicad-opencascadejs and its OCCT 7 WebAssembly): `vite.config.ts` leaves it out in mode
+`web` and `scripts/build-web.mjs` checks it is absent. The Electron app (frozen) keeps it.
 
 ## WebAssembly toolchain and runtime (W1)
 
@@ -147,5 +178,6 @@ links its own runtime into every program. Pinned: emsdk / Emscripten **7.0.1**
 | Node.js (runs the engine tests, `npm run test:wasm`, and the engine workers' checks, `npm run test:web-engine`) | MIT | no | Build and test only. |
 | esbuild (bundles `src/web/` for the Node checks, `scripts/web-engine.mjs`) | MIT | no | Already in the tree as Vite's own bundler; not a new dependency (W1b). |
 
-No new Rust crate is added by W1a or W1b (`oc-engine` and `oc-web` are the project's own). W1c's renderer module (`oc-web-render`, `wasm32-unknown-unknown`, built by `scripts/web-render.mjs` with `wasm-bindgen-cli`) adds the crates marked W1c above; it has no C or C++ code and no Emscripten runtime. Its smoke run uses the installed Edge or Chrome (not shipped). The web build's notices file (W1f) is generated from the
-same dependency graph for the WebAssembly targets plus these runtime components.
+No new Rust crate is added by W1a or W1b (`oc-engine` and `oc-web` are the project's own). W1c's renderer module (`oc-web-render`, `wasm32-unknown-unknown`, built by `scripts/web-render.mjs` with `wasm-bindgen-cli`) adds the crates marked W1c above; it has no C or C++ code and no Emscripten runtime. Its smoke run uses the installed Edge or Chrome (not shipped). The web build's notices file (W1f, `licenses/THIRD_PARTY_NOTICES.txt`) is generated from the
+same dependency graph for the WebAssembly targets plus these runtime components. W1f adds no
+new dependency.

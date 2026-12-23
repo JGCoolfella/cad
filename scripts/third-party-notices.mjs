@@ -1,13 +1,15 @@
-// Third-party notices for the native desktop app (OVERHAUL_PLAN F3, docs/THIRD_PARTY.md).
+// Third-party notices for the native desktop app (OVERHAUL_PLAN F3, docs/THIRD_PARTY.md) and
+// the browser version (W1f: `oc-web` for wasm32-unknown-emscripten and `oc-web-render` for
+// wasm32-unknown-unknown, `scripts/build-web.mjs`).
 //
-// Lists every Rust crate linked into `oc-app` (normal dependencies, resolved for the target
+// Lists every Rust crate linked into the program (normal dependencies, resolved for the target
 // platform, workspace crates excluded) and the JavaScript packages bundled into its UI, and
 // appends each distinct licence text once with the components that use it. Texts come from
 // the packages themselves (LICENSE*, LICENCE*, COPYING*, NOTICE*, UNLICENSE*); a package
 // that ships none gets the standard text of its licence from crates/oc-app/licenses/.
 //
-// Usage: node scripts/third-party-notices.mjs [out.txt] [--target <triple>]
-// As a module: thirdPartyNotices({ target, extra }) → { text, crates, missing }.
+// Usage: node scripts/third-party-notices.mjs [out.txt] [--target <triple>] [--web]
+// As a module: thirdPartyNotices({ target, extra, roots }) → { text, crates, missing }.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -41,18 +43,31 @@ function standardText(expr) {
   return null;
 }
 
-/** Normal-dependency closure of `oc-app` from `cargo metadata`, workspace crates excluded. */
-export function rustCrates(target = hostTarget()) {
+/** The programs the notices cover: the desktop app, or the browser's two modules. */
+export const DESKTOP_ROOTS = (target = hostTarget()) => [{ name: "oc-app", target, features: ["oc-app/custom-protocol"] }];
+export const WEB_ROOTS = [
+  { name: "oc-web", target: "wasm32-unknown-emscripten", features: [] },
+  { name: "oc-web-render", target: "wasm32-unknown-unknown", features: [] },
+];
+
+/** Normal-dependency closure of `roots` from `cargo metadata`, workspace crates excluded. */
+export function rustCrates(roots = DESKTOP_ROOTS()) {
+  const all = new Map();
+  for (const r of roots) for (const c of rustCratesOf(r)) all.set(`${c.name} ${c.version}`, c);
+  return [...all.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
+}
+
+function rustCratesOf({ name, target, features }) {
   const meta = JSON.parse(
     execFileSync(
       "cargo",
-      ["metadata", "--format-version", "1", "--filter-platform", target, "--features", "oc-app/custom-protocol", "--manifest-path", join(root, "Cargo.toml")],
+      ["metadata", "--format-version", "1", "--filter-platform", target, ...features.flatMap((f) => ["--features", f]), "--manifest-path", join(root, "Cargo.toml")],
       { encoding: "utf8", maxBuffer: 256 << 20 },
     ),
   );
   const pkgs = new Map(meta.packages.map((p) => [p.id, p]));
   const nodes = new Map(meta.resolve.nodes.map((n) => [n.id, n]));
-  const start = meta.packages.find((p) => p.name === "oc-app" && p.source == null);
+  const start = meta.packages.find((p) => p.name === name && p.source == null);
   const seen = new Set([start.id]);
   const todo = [start.id];
   while (todo.length) {
@@ -96,8 +111,8 @@ export function uiPackages() {
  * The notices text. `extra` are sections written by the caller (OCCT, the C++ runtime),
  * placed before the package lists.
  */
-export function thirdPartyNotices({ target, extra = [], product = "OpenCAD", version = "" } = {}) {
-  const crates = rustCrates(target);
+export function thirdPartyNotices({ target, roots, extra = [], product = "OpenCAD", version = "" } = {}) {
+  const crates = rustCrates(roots ?? DESKTOP_ROOTS(target));
   const ui = uiPackages();
   const texts = new Map(); // hash → { text, users }
   const missing = [];
@@ -154,7 +169,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const args = process.argv.slice(2);
   const t = args.indexOf("--target");
   const target = t >= 0 ? args.splice(t, 2)[1] : undefined;
-  const { text, crates, ui, missing } = thirdPartyNotices({ target });
+  const w = args.indexOf("--web");
+  if (w >= 0) args.splice(w, 1);
+  const { text, crates, ui, missing } = thirdPartyNotices({ target, roots: w >= 0 ? WEB_ROOTS : undefined });
   if (args[0]) writeFileSync(args[0], text);
   else process.stdout.write(text);
   console.error(`${crates.length} crates, ${ui.length} UI packages, ${missing.length} without a licence text${missing.length ? ": " + missing.join(", ") : ""}`);

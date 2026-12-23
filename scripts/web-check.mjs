@@ -1,14 +1,18 @@
 // The desktop app's check runs in the browser (OVERHAUL_PLAN W1d): the same `window.opencad`
 // scenarios as `opencad --smoke`, `--corpus` and `--script=picking.js`, run in headless Edge
-// or Chrome on WebGPU (the real GPU) against `vite preview` of the web build, on the native
-// engine (`?engine=native`: the engine worker, its host workers and the render worker).
+// or Chrome on WebGPU (the real GPU) against `vite preview` of the web build as deployed
+// (`scripts/build-web.mjs`, W1f: the native engine by default, the engine worker, its host
+// workers and the render worker).
 // Reports have the desktop app's shape (`SMOKE {...}`, also in `<screenshot>.log`), plus
 // what the browser ran on; screenshots of the page as composited.
 //
 //   node scripts/web-check.mjs smoke      npm run web:smoke     the default scenario; then the
 //                                                               same without WebGPU (no
-//                                                               `navigator.gpu`; no adapter):
-//                                                               the fallback must be reported
+//                                                               `navigator.gpu`; no adapter; a
+//                                                               software adapter): the three.js
+//                                                               fallback on the native engine;
+//                                                               and with no GPU at all: the
+//                                                               message, the engine still works
 //   node scripts/web-check.mjs corpus     npm run web:corpus    every corpus part through the
 //                                                               UI: must equal corpus/*.json
 //   node scripts/web-check.mjs picking    npm run web:picking   crates/oc-app/scripts/picking.js
@@ -34,22 +38,25 @@
 // reads from the checkout (the corpus assemblies, the scale assembly), as the desktop app's
 // checks read them from the checkout.
 //
-// Options: --no-build (reuse the engine program, the renderer module and the web build),
-// --out=<png>, --hosts=<n> (geometry host workers; default half the logical processors). The OCCT form is the engine program's: OCCT as its side module (default when
-// it is built), or linked in with OC_WASM_LINK=static (`scripts/wasm.mjs`). OC_BROWSER names
-// the browser; OC_SMOKE_TIMEOUT the seconds a scenario may take (600, as the desktop app).
-// Builds: `node scripts/wasm.mjs web` (target/web/<side|static>), `node scripts/web-render.mjs
-// build` (target/web-render) and the web build with the checks' page into target/web-check.
-// Exit code: 0 ok, 1 a failed check, 2 no report in time.
+// Options: --no-build (reuse the web build in target/web-check), --out=<png>, --hosts=<n>
+// (geometry host workers; default half the logical processors), --module=<dir> (the page loads
+// the engine program in `dir` through `?module=`, as the relink kit's README tells users:
+// `scripts/web-relink.mjs`), --browser=firefox (headless Firefox over WebDriver BiDi,
+// `scripts/firefox.mjs`: no `showDirectoryPicker`, and headless no WebGPU adapter, so the
+// three.js viewport; smoke, corpus, picking and files apply, the assembly scenarios do not).
+// OCCT is linked into the engine program, the form the web build ships. OC_BROWSER names the browser; OC_SMOKE_TIMEOUT the seconds a scenario may take (600,
+// as the desktop app). Builds: `buildWebSite` (`scripts/build-web.mjs`: the engine program,
+// the renderer module, the UI in `--mode web` and the licence files) into target/web-check/dist,
+// with the checks' page. Exit code: 0 ok, 1 a failed check, 2 no report in time.
 import { createReadStream, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { spawnSync } from "node:child_process";
-import { inflateRawSync } from "node:zlib";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { HIDE_WEBGPU, NO_ADAPTER_FLAGS, WEBGPU_FLAGS, evaluate, launch, until } from "./browser.mjs";
-import { buildWeb, env, webOut } from "./wasm.mjs";
-import { build as buildRender } from "./web-render.mjs";
+import { HIDE_WEBGPU, NO_ADAPTER_FLAGS, NO_GPU_FLAGS, SOFTWARE_ADAPTER, WEBGPU_FLAGS, evaluate, launch, until } from "./browser.mjs";
+import { buildWebSite } from "./build-web.mjs";
+import { launchFirefox } from "./firefox.mjs";
+import { unzip } from "./zip.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const argv = process.argv.slice(2);
@@ -58,7 +65,6 @@ const flag = (n) => argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 
 const noBuild = argv.includes("--no-build");
 const checkDir = join(root, "target", "web-check");
 const dist = join(checkDir, "dist");
-const renderDir = join(root, "target", "web-render");
 const timeoutMs = Number(process.env.OC_SMOKE_TIMEOUT ?? 600) * 1000;
 /** The desktop app's window (`crates/oc-app/src/main.rs`), for comparable picks and frames. */
 const SIZE = { width: 1440, height: 900 };
@@ -67,32 +73,21 @@ const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).ver
 // ------------------------------------------------------------------ builds
 
 async function builds() {
-  const side = env({ node: false }).side;
-  const engine = noBuild ? webOut(side) : buildWeb();
-  if (!engine || !existsSync(join(engine, "oc-web.js"))) throw new Error(`no engine program in ${engine ?? webOut(side)} (node scripts/wasm.mjs web)`);
-  if (!noBuild) buildRender();
-  if (!existsSync(join(renderDir, "oc_web_render.js"))) throw new Error("no renderer module (node scripts/web-render.mjs build)");
-  const { build } = await import("vite");
-  if (!noBuild || !existsSync(join(dist, "index.html"))) {
-    // The web build as `npm run build` makes it, with the checks' page beside it.
-    await build({
-      root,
-      logLevel: "warn",
-      build: { outDir: dist, emptyOutDir: true, rollupOptions: { input: { main: join(root, "index.html"), check: join(root, "src", "web", "harness", "check.html") } } },
-    });
+  // The web build as `npm run build:web` makes it, with the checks' page beside it.
+  if (!noBuild || !existsSync(join(dist, "index.html")) || !existsSync(join(dist, "engine", "oc-web.js"))) {
+    await buildWebSite({ outDir: dist, inputs: { check: join(root, "src", "web", "harness", "check.html") }, noBuild });
   }
   // The oracle comparison (src/web/oracle.ts) for this script.
   const esbuild = await import("esbuild");
   await esbuild.build({ entryPoints: [join(root, "src", "web", "oracle.ts")], outfile: join(checkDir, "oracle.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "warning" });
-  return { engine, form: existsSync(join(engine, "libocct.so")) ? "side module" : "static" };
+  return { form: "static" };
 }
 
 // ------------------------------------------------------------------ the server
 
 const TYPES = { ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".so": "application/octet-stream", ".json": "application/json" };
 
-/** Files of `dir` under the URL path `prefix` (the engine program and the renderer module,
- * which W1f puts into the web build itself). */
+/** Files of `dir` under the URL path `prefix` (the workspace's seed; a relinked engine). */
 function files(prefix, dir) {
   const base = resolve(dir) + sep;
   return (req, res, next) => {
@@ -107,7 +102,7 @@ function files(prefix, dir) {
   };
 }
 
-async function serve(engine) {
+async function serve() {
   const { preview } = await import("vite");
   const server = await preview({
     root,
@@ -118,8 +113,7 @@ async function serve(engine) {
       {
         name: "opencad-web-check",
         configurePreviewServer(s) {
-          s.middlewares.use(files("/engine/", engine));
-          s.middlewares.use(files("/web-render/", renderDir));
+          if (flag("module")) s.middlewares.use(files("/relinked/", resolve(flag("module"))));
           // The checkout's files the scenarios read, for the workspace (`seed`).
           s.middlewares.use(files("/seed/corpus/", join(root, "corpus")));
           s.middlewares.use(files("/seed/target/scale/", join(root, "target", "scale")));
@@ -150,7 +144,7 @@ function wrap(body) {
     const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
     const run = new AsyncFunction('a', 'cwd', 'wait', 'settle', ${JSON.stringify(body)});
     report = await run(a, cwd, wait, settle);
-  } catch (e) { report = { exception: String(e && e.stack || e) }; }
+  } catch (e) { const st = String(e && e.stack || ""); report = { exception: st.includes(String(e)) ? st : String(e) + (st ? "\\n" + st : "") }; } // Firefox's stack has no message
   S.done = true;
   return JSON.stringify(report ?? null);
 })()`;
@@ -166,7 +160,7 @@ const DUMP = `(() => { const S = window.__smoke, a = window.opencad, v = window.
 
 /** What the page runs on: the viewport (WebGPU or the fallback), the engine program. */
 const PAGE = `(async () => { const w = window.opencadWeb; const r = w && w.engine ? await w.engine.ready() : null;
-  return JSON.stringify({ viewport: w ? w.viewport : null, engine: r && { ...r.identity, startMs: Math.round(r.startMs) }, size: [Math.round(innerWidth * devicePixelRatio), Math.round(innerHeight * devicePixelRatio)] }); })()`;
+  return JSON.stringify({ viewport: w ? w.viewport : null, engine: r && { ...r.identity, startMs: Math.round(r.startMs), module: w.engine.o.moduleUrl }, size: [Math.round(innerWidth * devicePixelRatio), Math.round(innerHeight * devicePixelRatio)] }); })()`;
 
 const scenario = (name) => readFileSync(join(root, "crates", "oc-app", "scripts", name), "utf8");
 
@@ -229,30 +223,8 @@ function scaleFiles() {
   return listed("target/scale", (f) => /^scale-(10000|p\d+)\.oc(asm|part)$/.test(f));
 }
 
-/** The entries of a zip archive (stored or deflated), to check the workspace's download. */
-function unzip(b) {
-  let end = b.length - 22;
-  while (end >= 0 && b.readUInt32LE(end) !== 0x06054b50) end--;
-  const n = b.readUInt16LE(end + 10);
-  let o = b.readUInt32LE(end + 16);
-  const out = {};
-  for (let i = 0; i < n; i++) {
-    const method = b.readUInt16LE(o + 10);
-    const size = b.readUInt32LE(o + 20);
-    const nameLen = b.readUInt16LE(o + 28);
-    const skip = b.readUInt16LE(o + 30) + b.readUInt16LE(o + 32);
-    const at = b.readUInt32LE(o + 42);
-    const name = b.subarray(o + 46, o + 46 + nameLen).toString("utf8");
-    const start = at + 30 + b.readUInt16LE(at + 26) + b.readUInt16LE(at + 28);
-    const body = b.subarray(start, start + size);
-    out[name] = method === 8 ? inflateRawSync(body) : Buffer.from(body);
-    o += 46 + nameLen + skip;
-  }
-  return out;
-}
-
 /**
- * Opens the app (`?engine=native`) in a fresh headless browser, runs `body` and returns its
+ * Opens the app (the web build's page, as deployed) in a fresh headless browser, runs `body` and returns its
  * report with the page's facts, the screenshot `out` and the console's last lines. `seed`:
  * files of the checkout put into the workspace first.
  */
@@ -261,14 +233,22 @@ async function runApp(base, { body, out, flags = WEBGPU_FLAGS, init = null, seed
   let report = {};
   let b;
   try {
-    b = await launch({ flags, ...SIZE });
+    b = FIREFOX ? await launchFirefox(SIZE) : await launch({ flags, ...SIZE });
     const { s } = b;
     // The desktop app's graphics window: 1440 × 900 at scale 1 (headless Chromium's window
     // size includes room for browser chrome).
     await s("Emulation.setDeviceMetricsOverride", { ...SIZE, deviceScaleFactor: 1, mobile: false });
     if (init) await s("Page.addScriptToEvaluateOnNewDocument", { source: init });
     // `--hosts=<n>`: geometry host workers (measurements; default half the logical processors).
-    await s("Page.navigate", { url: `${base}/index.html?engine=native${flag("hosts") ? `&hosts=${flag("hosts")}` : ""}` });
+    // `--module=<dir>`: the engine program served from `dir`, loaded through `?module=` (the
+    // page asks first: answered yes).
+    const q = new URLSearchParams();
+    if (flag("hosts")) q.set("hosts", flag("hosts"));
+    if (flag("module")) {
+      q.set("module", `${base}/relinked/oc-web.js`);
+      await s("Page.addScriptToEvaluateOnNewDocument", { source: "window.confirm = () => true;" });
+    }
+    await s("Page.navigate", { url: `${base}/index.html${q.size ? `?${q}` : ""}` });
     await until(s, "!!window.opencad", 120_000);
     // Our tab in front (a tab the browser opens of its own leaves ours hidden: no frames).
     await s("Page.bringToFront");
@@ -316,7 +296,11 @@ function emit(report, png, tag = "SMOKE") {
   writeFileSync(png.replace(/\.png$/, ".log"), `${line}\n`);
 }
 
-const onWebGpu = (r) => r.page?.kind === "webgpu" && !/swiftshader/i.test(r.page.adapter ?? "");
+/** `--browser=firefox`: headless Firefox over WebDriver BiDi (`scripts/firefox.mjs`), a browser
+ * without `showDirectoryPicker` (W1e decision 5). OC_BROWSER's Chromium flags do not apply;
+ * headless Firefox has no WebGPU adapter, so its three.js viewport counts as the page's. */
+const FIREFOX = flag("browser") === "firefox";
+const onWebGpu = (r) => (r.page?.kind === "webgpu" && !/swiftshader/i.test(r.page.adapter ?? "")) || (FIREFOX && r.page?.kind === "three");
 /** The smoke part: the 60 × 40 × 10 block with a Ø20 hole. */
 const smokeBody = (r) => r.faces === 7 && Math.abs((r.volume ?? 0) - 20858.407) < 1e-3 && !(r.errors?.length > 0);
 
@@ -358,27 +342,56 @@ async function main() {
   }
   // Made before the builds, natively (a failure says so before minutes of building).
   const seeds = SCENARIOS[mode]?.seed?.() ?? null;
-  const { engine, form } = await builds();
-  const server = await serve(engine);
-  const common = { app: version, occt: `8.0.1 ${form}`, form };
+  const { form } = await builds();
+  const server = await serve();
+  const common = { app: version, occt: `8.0.1 ${form}`, form, ...(flag("module") ? { module: resolve(flag("module")) } : {}) };
   try {
     if (mode === "smoke") {
       const out = resolve(flag("out") ?? "web-smoke.png");
-      const r = { ...(await runApp(server.url, { body: scenario("smoke.js"), out })), ...common };
       const failures = [];
+      // Without WebGPU (W1f): no `navigator.gpu`, the API without an adapter (WebGL on
+      // SwiftShader), and a software adapter (which counts as none, W1d decision 2; imitated:
+      // the browsers no longer give SwiftShader's, `browser.mjs`): the three.js viewport on the native engine, the reason reported,
+      // assemblies off. With no GPU at all (no WebGPU adapter, no WebGL): the graphics area's
+      // message instead of an exception, and the engine still builds the block.
+      const probe = `const res = await (async () => { ${scenario("smoke.js")} })();
+        const w = window.opencadWeb;
+        return { ...res, probe: { transparent: document.documentElement.classList.contains('native'), threeCanvas: !!document.querySelector('.gl-host canvas.gl'), message: document.querySelector('.no-graphics')?.textContent ?? null, assemblies: w ? w.assemblies : null } };`;
+      const fallback = async (name, kind, o) => {
+        const x = await runApp(server.url, { body: probe, out: out.replace(/\.png$/, `-${name}.png`), ...o });
+        if (x.page?.kind !== kind || !x.page.reason) failures.push(`${name}: expected the ${kind} viewport with a reason: ${JSON.stringify(x.page)}`);
+        if (!x.engine?.kernel) failures.push(`${name}: not on the native engine: ${JSON.stringify(x.engine)}`);
+        if (!smokeBody(x)) failures.push(`${name}: the block: ${x.faces} faces, volume ${x.volume}${x.exception ? `, ${x.exception}` : ""}`);
+        const p = x.probe ?? {};
+        if (p.assemblies !== false) failures.push(`${name}: assemblies not greyed (${p.assemblies})`);
+        if (p.transparent) failures.push(`${name}: the page is transparent (the GPU viewport's layout)`);
+        if (kind === "three" && !p.threeCanvas) failures.push(`${name}: no three.js canvas`);
+        if (kind === "none" && !/no WebGPU and no WebGL/.test(p.message ?? "")) failures.push(`${name}: no message in the graphics area (${p.message})`);
+        return { page: x.page, engine: x.engine, faces: x.faces, volume: x.volume, rebuildMs: x.rebuildMs, probe: x.probe, exception: x.exception, screenshot: x.screenshot, seconds: x.seconds, console: x.console };
+      };
+      if (FIREFOX) {
+        // Firefox: whichever viewport it gets (its WebGPU, or the three.js fallback), checked
+        // as that viewport; the Chromium runs without WebGPU do not apply.
+        const r = { ...(await runApp(server.url, { body: probe, out })), ...common };
+        const p = r.probe ?? {};
+        if (!["webgpu", "three"].includes(r.page?.kind)) failures.push(`no viewport: ${JSON.stringify(r.page)}`);
+        if (!r.engine?.kernel) failures.push(`not on the native engine: ${JSON.stringify(r.engine)}`);
+        if (!smokeBody(r)) failures.push(`the block: ${r.faces} faces, volume ${r.volume}${r.exception ? `, ${r.exception}` : ""}`);
+        if (p.assemblies !== (r.page?.kind === "webgpu")) failures.push(`assemblies ${p.assemblies} on the ${r.page?.kind} viewport`);
+        if (r.page?.kind === "three" && (!p.threeCanvas || p.transparent)) failures.push(`the three.js viewport: ${JSON.stringify(p)}`);
+        if (r.exception) failures.push(r.exception);
+        r.failures = failures;
+        emit(r, out);
+        return r.timedOut ? 2 : failures.length ? 1 : 0;
+      }
+      const r = { ...(await runApp(server.url, { body: scenario("smoke.js"), out })), ...common };
       if (!onWebGpu(r)) failures.push(`not on WebGPU: ${JSON.stringify(r.page)}`);
       if (!smokeBody(r)) failures.push(`the block: ${r.faces} faces, volume ${r.volume}`);
-      // Without WebGPU: no `navigator.gpu`, and the API without an adapter (WebGL on
-      // SwiftShader). The page must say so and still work (on the TypeScript engine and the
-      // three.js viewport until W1f's fallback).
-      const fallback = async (name, o) => {
-        const x = await runApp(server.url, { body: scenario("smoke.js"), out: out.replace(/\.png$/, `-${name}.png`), ...o });
-        if (x.page?.kind !== "three" || !x.page.reason) failures.push(`${name}: the fallback is not reported: ${JSON.stringify(x.page)}`);
-        if (!smokeBody(x)) failures.push(`${name}: the block: ${x.faces} faces, volume ${x.volume}${x.exception ? `, ${x.exception}` : ""}`);
-        return { page: x.page, faces: x.faces, volume: x.volume, rebuildMs: x.rebuildMs, exception: x.exception, screenshot: x.screenshot, seconds: x.seconds, console: x.console };
-      };
-      r.withoutWebGpu = await fallback("nowebgpu", { init: HIDE_WEBGPU });
-      r.noAdapter = await fallback("noadapter", { flags: NO_ADAPTER_FLAGS });
+      r.withoutWebGpu = await fallback("nowebgpu", "three", { init: HIDE_WEBGPU });
+      r.noAdapter = await fallback("noadapter", "three", { flags: NO_ADAPTER_FLAGS });
+      r.softwareAdapter = await fallback("software", "three", { init: SOFTWARE_ADAPTER });
+      if (!/software/i.test(r.softwareAdapter.page?.reason ?? "")) failures.push(`software: the reason does not say so: ${r.softwareAdapter.page?.reason}`);
+      r.noGpu = await fallback("nogpu", "none", { flags: NO_GPU_FLAGS });
       if (r.exception) failures.push(r.exception);
       r.failures = failures;
       emit(r, out);
@@ -392,7 +405,10 @@ async function main() {
       const { corpusDiffs } = await import(pathToFileURL(join(checkDir, "oracle.mjs")).href);
       if (!r.timedOut) r.corpusDiffs = corpusDiffs(parts, r.parts ?? []);
       if (r.parts) r.corpusMs = Math.round(r.parts.reduce((t, p) => t + (p.timeMs ?? 0), 0) * 10) / 10;
-      const bad = r.timedOut || !!r.exception || r.corpusDiffs?.length > 0 || !onWebGpu(r);
+      // A relinked engine (`--module=`): the page must have loaded it, not its own.
+      const relinked = !flag("module") || /\/relinked\/oc-web\.js$/.test(r.engine?.module ?? "");
+      if (!relinked) r.failures = [`the page ran ${r.engine?.module}, not the relinked engine`];
+      const bad = r.timedOut || !!r.exception || r.corpusDiffs?.length > 0 || !onWebGpu(r) || !relinked;
       emit(r, out);
       return r.timedOut ? 2 : bad ? 1 : 0;
     }
