@@ -149,6 +149,8 @@ input, select { font: inherit; }
 .gl-host { position: absolute; inset: 0; }
 .gl-host canvas { position: absolute; inset: 0; display: block; }
 .gl-host .overlay { outline: none; cursor: default; }
+/* No WebGPU and no WebGL (browser version, W1f): nothing can draw; the graphics area says so. */
+.no-graphics { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%); max-width: 26rem; padding: 12px 16px; background: rgba(255,255,255,0.92); border: 1px solid #c8c8c8; border-radius: 4px; color: #333; font-size: 14px; text-align: center; z-index: 6; }
 /* Native app (crates/oc-app): the viewport is drawn under the page, which must let it show
    through the graphics area. The renderer draws the background (System Options > Colors). */
 html.native, html.native body, html.native #root { background: transparent; }

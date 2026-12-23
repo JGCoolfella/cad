@@ -4,7 +4,7 @@
  * and the edition (the native Windows app, the browser version or the Electron app). Shown
  * in Help > About OpenCAD.
  */
-import { isNative } from "../native/tauri";
+import { isTauri } from "../native/tauri";
 
 declare const __APP_VERSION__: string;
 declare const __APP_COMMIT__: string;
@@ -19,7 +19,7 @@ export const APP_BUILD_DATE: string = typeof __APP_BUILD_DATE__ === "string" ? _
 export type Edition = "native" | "electron" | "browser";
 
 export function edition(): Edition {
-  if (isNative()) return "native";
+  if (isTauri()) return "native";
   if (typeof navigator !== "undefined" && /\bElectron\//.test(navigator.userAgent)) return "electron";
   return "browser";
 }

@@ -20,7 +20,7 @@ import { AboutDialog, ComponentPropsDialog, ConfirmDeleteDialog, EquationsDialog
 import { Icon } from "./icons";
 import { UNIT_INFO, formatLength } from "../core/units";
 import { saveBlob, openTextFile, saveText } from "./files";
-import { invoke, isNative } from "../native/tauri";
+import { NO_GRAPHICS, assembliesAvailable, assembliesNote, invoke, isNative } from "../native/tauri";
 import { AssemblySession, newAssembly, openAssembly, saveComponent } from "../assembly/session";
 import { AssemblyTree } from "../assembly/AssemblyTree";
 import { MatePM, MatePopup } from "../assembly/MatePM";
@@ -77,6 +77,8 @@ export function Shell({ app }: { app: App }) {
   /** The last press in the graphics area (the Mate pop-up toolbar opens there). */
   const lastPress = useRef<[number, number]>([200, 200]);
   const [vp, setVp] = useState<Viewport | null>(null);
+  /** Nothing can draw (no WebGPU and no WebGL in this browser, W1f): the graphics area says so. */
+  const [noGraphics, setNoGraphics] = useState<string | null>(null);
   const [dialog, setDialog] = useState<null | "options" | "mass" | "about" | "material" | "equations">(null);
   const [optionsPage, setOptionsPage] = useState<string | undefined>(undefined);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -197,7 +199,10 @@ export function Shell({ app }: { app: App }) {
             try {
               const path = await pickFile(false, ["open", "part", "assembly", "step"]);
               if (!path) return;
-              if (/\.ocasm$/i.test(path)) return app.openAssembly(await openAssembly(app, path));
+              if (/\.ocasm$/i.test(path)) {
+                if (!assembliesAvailable()) return app.flash(assembliesNote(), "error");
+                return app.openAssembly(await openAssembly(app, path));
+              }
               const text = await invoke<string>("app_read_text", { path });
               const name = path.replace(/\\/g, "/").split("/").pop()!;
               if (/\.(step|stp)$/i.test(path)) return app.importStep(text, name);
@@ -297,7 +302,15 @@ export function Shell({ app }: { app: App }) {
   ctxRef.current = ctx;
 
   useEffect(() => {
-    const v = new Viewport(host.current!, app);
+    let v: Viewport;
+    try {
+      v = new Viewport(host.current!, app);
+    } catch (e) {
+      // three.js could not get a WebGL context, and there is no WebGPU viewport either.
+      console.error("no graphics:", e);
+      setNoGraphics(NO_GRAPHICS);
+      return;
+    }
     // Debugging/tests: window.opencadView is the graphics area (window.opencad is the app).
     (window as unknown as { opencadView: Viewport }).opencadView = v;
     v.onGesture = (g) => setGesture(g && g.active ? { x: g.x, y: g.y, dir: g.dir } : null);
@@ -463,6 +476,11 @@ export function Shell({ app }: { app: App }) {
           }}
         >
           <div className="gl-host" ref={host} />
+          {noGraphics && (
+            <div className="no-graphics" role="alert">
+              {noGraphics}
+            </div>
+          )}
           <HeadsUpToolbar app={app} ctx={ctx} />
           {app.opt("general.confirmationCorner") !== false && <ConfirmationCorner app={app} ctx={ctx} />}
           {app.pm || app.asm?.inPM ? <FlyoutTree app={app} ctx={ctx} /> : <Breadcrumbs app={app} />}

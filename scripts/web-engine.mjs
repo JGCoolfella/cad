@@ -1,9 +1,11 @@
 // Checks of the browser's engine workers under Node (OVERHAUL_PLAN W1b):
 //
-//   node scripts/web-engine.mjs [--no-build] [--hosts=N] [--rounds=N]    (npm run test:web-engine)
+//   node scripts/web-engine.mjs [--no-build] [--engine=<dir>] [--hosts=N] [--rounds=N]
+//                                                                      (npm run test:web-engine)
 //
-// Builds the engine program (`node scripts/wasm.mjs web`: OCCT as its side module, or linked
-// in with OC_WASM_LINK=static), bundles src/web/ (the workers and the check scenario,
+// Builds the engine program (`node scripts/wasm.mjs web`: OCCT linked in, the browser's form,
+// or its side module with OC_WASM_LINK=side; `--engine=<dir>` runs the program in `dir`
+// instead, such as a relinked one, `scripts/web-relink.mjs`), bundles src/web/ (the workers and the check scenario,
 // src/web/check.ts) with Vite's esbuild, runs the workers on worker_threads
 // (scripts/web-worker-shim.mjs) and prints `WEB {...}`: start-up, request round trips, the
 // corpus through the engine worker against the oracle, the corpus assemblies, every corpus
@@ -19,7 +21,7 @@ import { installWorker } from "./web-worker-shim.mjs";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const flag = (n, d) => process.argv.find((a) => a.startsWith(`--${n}=`))?.split("=")[1] ?? d;
 
-const out = process.argv.includes("--no-build") ? webOut(env({ node: false }).side) : buildWeb();
+const out = flag("engine") ?? (process.argv.includes("--no-build") ? webOut(env({ node: false }).side) : buildWeb());
 if (!out) process.exit(1);
 
 // The workers and the scenario, bundled side by side (a worker's URL names its bundle).

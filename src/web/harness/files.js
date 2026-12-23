@@ -11,12 +11,14 @@
 //    workspace; again to the same name: Confirm Save As, No keeps the dialog; Cancel.
 // 4. Save (Ctrl+S) to the same path, no dialog; the workspace has the new text.
 // 5. An assembly opened through the dialog, Save As to another folder (its components found
-//    there by path from the copy); Export STEP through the dialog.
+//    there by path from the copy); Export STEP through the dialog. In the three.js fallback
+//    (no WebGPU, e.g. headless Firefox, W1f) the assembly is refused with the note instead.
 // 6. A file changed in the workspace from outside reaches the engine when the dialog opens.
 // 7. Import Files (the dialog's input), and the zip of the workspace (the runner unzips it).
 // 8. The engine worker restarted: `/work` has the workspace again (W1b decision 4).
 // 9. A folder kept from an earlier visit (an OPFS folder stands in for the user's, whose
-//    picker cannot be driven headless) opens as the workspace again.
+//    picker cannot be driven headless) opens as the workspace again. Without
+//    `showDirectoryPicker` (Firefox): no Choose Folder in the dialog.
 const inv = window.opencadInvoke;
 const web = window.opencadWeb;
 const ws = web.workspace;
@@ -131,6 +133,10 @@ await until(dlg);
 type(document.querySelector("[data-fd-name]"), "/corpus/assemblies/hinge.ocasm");
 ok();
 await dialogGone();
+if (!web.assemblies) {
+  await wait(200);
+  check("assembly: refused without WebGPU, with the note", !a.asm && /Assemblies need WebGPU/.test(a.message?.text ?? ""), a.message);
+} else {
 for (let i = 0; i < 400 && (!a.asm || a.asm.building || !a.asm.built); i++) await wait(50);
 check("assembly: opened through the dialog", a.asm?.path === `${cwd}/corpus/assemblies/hinge.ocasm` && a.asm.built?.instances.length === 3, a.asm?.path);
 await menu("File", "Save As");
@@ -143,6 +149,7 @@ for (let i = 0; i < 200 && a.asm?.path !== `${cwd}/corpus/assemblies/saved/hinge
 check("assembly: Save As by path", a.asm?.path === `${cwd}/corpus/assemblies/saved/hinge copy.ocasm` && (await ws.exists("corpus/assemblies/saved/hinge copy.ocasm")), a.asm?.path);
 const reopened = await inv("asm_open", { path: `${cwd}/corpus/assemblies/saved/hinge copy.ocasm` });
 check("assembly: the saved copy finds its components", reopened?.doc?.components?.length === 3, reopened?.doc?.components?.map((c) => c.file));
+}
 a.loadDocument(pinText, "pin.ocpart");
 await settle();
 await menu("File", "Export STEP");
@@ -231,8 +238,10 @@ check("export: STEP written to the workspace", step.startsWith("ISO-10303-21"), 
   const back = await inv("app_read_text", { path: `${cwd}/corpus/assemblies/saved/pin copy.ocpart` }).catch((x) => String(x));
   check("restart: a new engine worker", e.starts === starts + 1, e.starts);
   check("restart: /work has the workspace again", JSON.parse(back).name === "pin edited", back.slice(0, 80));
-  const asm = await inv("asm_open", { path: `${cwd}/corpus/assemblies/saved/hinge copy.ocasm` }).catch((x) => String(x));
-  check("restart: an assembly saved before opens", asm?.doc?.components?.length === 3, String(asm).slice(0, 120));
+  if (web.assemblies) {
+    const asm = await inv("asm_open", { path: `${cwd}/corpus/assemblies/saved/hinge copy.ocasm` }).catch((x) => String(x));
+    check("restart: an assembly saved before opens", asm?.doc?.components?.length === 3, String(asm).slice(0, 120));
+  }
   out.mirror = e.mirrorStats;
   a.loadDocument(pinText, "pin.ocpart");
   await settle();
@@ -240,7 +249,15 @@ check("export: STEP written to the workspace", step.startsWith("ISO-10303-21"), 
 }
 
 // ---------------------------------------------------------------- 9. a folder kept from an earlier visit
-{
+// A browser without `showDirectoryPicker` (Firefox, Safari; W1e decision 5, W1f) has the
+// browser's storage only: the dialog offers no Choose Folder.
+if (!ws.constructor.canChooseFolder()) {
+  key("o", { ctrlKey: true });
+  await until(dlg);
+  check("no folder picker: the dialog offers no Choose Folder", ![...dlg().querySelectorAll("button")].some((b) => /Choose Folder/.test(b.textContent)) && ws.kind === "browser");
+  document.querySelector("[data-fd-cancel]").click();
+  await dialogGone();
+} else {
   const Workspace = ws.constructor;
   const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("a folder of the user's", { create: true });
   await new Promise((res, rej) => {

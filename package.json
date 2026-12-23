@@ -8,7 +8,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "build:web": "tsc --noEmit && node scripts/build-web.mjs",
+    "preview": "vite preview --mode web",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "desktop": "vite build && electron .",
@@ -32,6 +33,7 @@
     "web:lod": "node scripts/web-check.mjs lod",
     "web:scale": "node scripts/web-check.mjs scale",
     "web:files": "node scripts/web-check.mjs files",
+    "web:relink": "node scripts/web-relink.mjs",
     "native": "npm run build && cargo run -p oc-app --release --features custom-protocol",
     "native:dev": "cargo run -p oc-app",
     "native:smoke": "npm run build && cargo run -p oc-app --release --features custom-protocol -- --smoke=native-smoke.png",

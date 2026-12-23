@@ -9,10 +9,11 @@
  * The canvas covers the window, as the desktop app's swapchain covers its window: frames name
  * the graphics area (`rect`), the worker clears the rest to the UI background.
  *
- * Without WebGPU (no `navigator.gpu`, no adapter, no device) {@link startViewport} answers
- * the three.js viewport with the reason: it draws the engine's level-0 meshes (the
- * `BodyMesh` every rebuild reply carries), parts only, with assemblies greyed and
- * {@link FALLBACK_NOTE} (owner decision 2026-11-23; switched on in W1f).
+ * Without WebGPU (no `navigator.gpu`, no adapter, a software adapter, no device)
+ * {@link startViewport} answers the three.js viewport with the reason: it draws the engine's
+ * level-0 meshes (the `BodyMesh` every rebuild reply carries), parts only, with assemblies
+ * greyed and `FALLBACK_NOTE` (`src/native/tauri.ts`; owner decisions 2026-11-23 and
+ * 2026-12-18, W1f). Without WebGL either, nothing can draw: {@link hasWebGl} says so first.
  */
 import type { FromRender, RenderInfo, ToRender } from "./render-protocol";
 
@@ -192,18 +193,49 @@ function deviceSize() {
   return { width: Math.max(1, Math.round(window.innerWidth * dpr)), height: Math.max(1, Math.round(window.innerHeight * dpr)) };
 }
 
-/** Shown where assemblies are greyed in the three.js fallback. */
-export const FALLBACK_NOTE = "Assemblies need WebGPU, which this browser does not offer. Parts work as usual.";
-
 /**
  * The browser's viewport: `oc-render` on WebGPU in the render worker, or the three.js
  * viewport (the frozen TypeScript one) on the engine's level-0 meshes, parts only.
  */
 export type ViewportMode = { kind: "webgpu"; client: WebRenderClient } | { kind: "three"; reason: string; assemblies: false };
 
+interface Adapter {
+  isFallbackAdapter?: boolean;
+  info?: { isFallbackAdapter?: boolean; vendor?: string; architecture?: string };
+}
+
+/**
+ * Why the browser's WebGPU will not do, or null when it will: no adapter, or a software one
+ * (`isFallbackAdapter`: SwiftShader on the CPU, as with `--disable-gpu` or a GPU the browser
+ * blocks), which counts as no WebGPU (owner decision 2026-12-18, W1d question 2): the desktop
+ * renderer on a CPU adapter turns slowly and gains nothing over three.js on WebGL.
+ */
+export async function webGpuUnusable(): Promise<string | null> {
+  const gpu = (navigator as Navigator & { gpu?: { requestAdapter(o?: object): Promise<Adapter | null> } }).gpu;
+  if (!gpu) return "This browser has no WebGPU.";
+  const a = await gpu.requestAdapter({ powerPreference: "high-performance" }).catch(() => null);
+  if (!a) return "WebGPU has no graphics adapter here.";
+  if (a.info?.isFallbackAdapter ?? a.isFallbackAdapter) return "WebGPU runs in software here (no graphics adapter), which is too slow for the GPU renderer.";
+  return null;
+}
+
+/** Whether three.js can draw: a WebGL 2 context (three.js r163 and later need version 2). */
+export function hasWebGl(): boolean {
+  try {
+    const c = document.createElement("canvas");
+    const gl = c.getContext("webgl2");
+    (gl?.getExtension("WEBGL_lose_context") as { loseContext(): void } | null)?.loseContext();
+    return !!gl;
+  } catch {
+    return false;
+  }
+}
+
 /** Starts the WebGPU viewport on `canvas`, or says why the three.js one draws instead. */
 export async function startViewport(canvas: HTMLCanvasElement | null, module = DEFAULT_MODULE): Promise<ViewportMode> {
   if (!canvas || !hasWebGpu()) return { kind: "three", reason: "This browser has no WebGPU.", assemblies: false };
+  const no = await webGpuUnusable();
+  if (no) return { kind: "three", reason: no, assemblies: false };
   const r = await WebRenderClient.start(canvas, module).catch((e: unknown) => ({ reason: String((e as Error)?.message ?? e) }));
   return r instanceof WebRenderClient ? { kind: "webgpu", client: r } : { kind: "three", reason: r.reason, assemblies: false };
 }

@@ -7,12 +7,15 @@
 // (adapter "nvidia blackwell", both optional features the renderer uses), as a user's browser
 // has it, so the checks pass no WebGPU flag (`WEBGPU_FLAGS`; W1c's `--enable-unsafe-webgpu`
 // changes nothing here and switches on APIs users do not have). Switching WebGPU off:
-// `--disable-webgpu` and `--disable-features=WebGPU` change nothing; `--disable-gpu` alone
-// gives SwiftShader's CPU adapter (`isFallbackAdapter`); `--disable-gpu
-// --disable-software-rasterizer` leaves `navigator.gpu` without an adapter but WebGL goes
-// too; `--use-angle=swiftshader` (`NO_ADAPTER_FLAGS`) leaves `navigator.gpu` without an
+// `--disable-webgpu` and `--disable-features=WebGPU` change nothing; `--disable-gpu
+// --disable-software-rasterizer` (`NO_GPU_FLAGS`) leaves `navigator.gpu` without an adapter
+// and no WebGL either; `--use-angle=swiftshader` (`NO_ADAPTER_FLAGS`) leaves `navigator.gpu` without an
 // adapter and WebGL on SwiftShader (a machine whose GPU the browser will not use for WebGPU).
 // A browser without the API at all is imitated by hiding `navigator.gpu` (`HIDE_WEBGPU`).
+// `--disable-gpu` alone gave SwiftShader's CPU adapter (`isFallbackAdapter`) in Edge 157; Edge
+// and Chrome 159 (2026-12-24) give no adapter there, nor with `--enable-unsafe-swiftshader`,
+// `--use-webgpu-adapter=swiftshader` or `forceFallbackAdapter`, so a software adapter is
+// imitated (`SOFTWARE_ADAPTER`).
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,8 +25,15 @@ import { join } from "node:path";
 export const WEBGPU_FLAGS = [];
 /** `navigator.gpu` without an adapter, WebGL in software. */
 export const NO_ADAPTER_FLAGS = ["--use-angle=swiftshader"];
+/** No WebGPU adapter and no WebGL: nothing can draw. */
+export const NO_GPU_FLAGS = ["--disable-gpu", "--disable-software-rasterizer"];
 /** Run before the page's scripts: a browser without WebGPU (no `navigator.gpu`). */
 export const HIDE_WEBGPU = "Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });";
+/** Run before the page's scripts: WebGPU's adapters are software ones (`isFallbackAdapter`). */
+export const SOFTWARE_ADAPTER = `(() => { if (typeof GPU === 'undefined') return; const request = GPU.prototype.requestAdapter;
+  GPU.prototype.requestAdapter = async function (o) { const a = await request.call(this, o); if (!a) return a;
+    const info = new Proxy(a.info, { get: (t, k) => (k === 'isFallbackAdapter' ? true : Reflect.get(t, k)) });
+    return new Proxy(a, { get: (t, k) => { if (k === 'info') return info; if (k === 'isFallbackAdapter') return true; const v = Reflect.get(t, k); return typeof v === 'function' ? v.bind(t) : v; } }); }; })();`;
 
 /** Edge, then Chrome (`OC_BROWSER` names another). */
 export function findBrowser() {

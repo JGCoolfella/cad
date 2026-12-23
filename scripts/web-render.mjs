@@ -7,13 +7,15 @@
 //                                         Chromium over the DevTools protocol: `SMOKE {...}`
 //
 // Needs `rustup target add wasm32-unknown-unknown` and wasm-bindgen-cli of the version in
-// Cargo.lock (`cargo install wasm-bindgen-cli --version 0.2.130`). The smoke also builds the
+// Cargo.lock (`cargo install wasm-bindgen-cli --version 0.2.130`). The module is then optimised
+// by Binaryen's wasm-opt (W1c decision 2, W1f), the one in emsdk (EMSDK_ROOT, as
+// `scripts/wasm.mjs`; OC_WASM_OPT names another, `OC_WASM_OPT=off` skips it). The smoke also builds the
 // harness meshes natively (OCCT_DIR, as `cargo test`). CARGO_TARGET_DIR as usual; the module
 // and meshes go to <repo>/target/web-render either way (Vite serves them from there).
 // OC_BROWSER names the browser (default: Edge, then Chrome; `scripts/browser.mjs`). The app's
 // own scenarios in the browser are `scripts/web-check.mjs` (W1d).
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
@@ -37,6 +39,17 @@ function sizes(file) {
   return { raw: kb(b.length), gzip: kb(gzipSync(b, { level: 9 }).length), brotli: kb(brotliCompressSync(b, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length) };
 }
 
+/** Binaryen's wasm-opt: OC_WASM_OPT, or emsdk's (`off` or none found: null). */
+function wasmOpt() {
+  if (process.env.OC_WASM_OPT === "off") return null;
+  if (process.env.OC_WASM_OPT) return process.env.OC_WASM_OPT;
+  const emsdk = process.env.EMSDK_ROOT ?? (process.platform === "win32" ? "C:\\occt\\emsdk" : `${process.env.HOME}/emsdk`);
+  const f = join(emsdk, "upstream", "bin", process.platform === "win32" ? "wasm-opt.exe" : "wasm-opt");
+  if (existsSync(f)) return f;
+  console.warn(`web-render: no wasm-opt (${f}); the module is not optimised`);
+  return null;
+}
+
 export function build() {
   const v = spawnSync("wasm-bindgen", ["--version"], { env, encoding: "utf8" }).stdout ?? "";
   if (!v.includes(BINDGEN)) throw new Error(`wasm-bindgen ${BINDGEN} needed (found: ${v.trim() || "none"}): cargo install wasm-bindgen-cli --version ${BINDGEN}`);
@@ -45,7 +58,16 @@ export function build() {
   mkdirSync(out, { recursive: true });
   const wasm = join(targetDir, "wasm32-unknown-unknown", "release", "oc_web_render.wasm");
   run("wasm-bindgen", ["--target", "web", "--no-typescript", "--out-dir", out, wasm]);
-  const report = { seconds: Math.round((Date.now() - t0) / 100) / 10, wasm: sizes(join(out, "oc_web_render_bg.wasm")), js: sizes(join(out, "oc_web_render.js")) };
+  const bg = join(out, "oc_web_render_bg.wasm");
+  const bindgen = sizes(bg);
+  const opt = wasmOpt();
+  if (opt) {
+    // -O3 (speed), as Emscripten's link optimises the engine program; the features are the
+    // module's own (its target_features section).
+    run(opt, ["-O3", bg, "-o", `${bg}.opt`]);
+    renameSync(`${bg}.opt`, bg);
+  }
+  const report = { seconds: Math.round((Date.now() - t0) / 100) / 10, wasm: sizes(bg), ...(opt ? { beforeWasmOpt: bindgen } : { wasmOpt: "skipped" }), js: sizes(join(out, "oc_web_render.js")) };
   console.log(`web-render ${JSON.stringify(report)}`);
   return report;
 }

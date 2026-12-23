@@ -9,11 +9,11 @@
 //!   objects; on Unix an rpath to the install is added, on Windows the `bin` directory
 //!   must be on `PATH` when running.
 //! - **WebAssembly** (`wasm32-unknown-emscripten`, W1a): an install built by
-//!   `build-occt-wasm.cmd`; the static archives are linked, or, when the install holds the
-//!   side module `lib/libocct.so` (`scripts/build-occt-side.mjs`), that module is linked
-//!   dynamically and loaded at start (the shipping configuration; `OC_WASM_LINK=static` links
-//!   the archives anyway, to compare). The program's link
-//!   flags (`-sMAIN_MODULE=2`, exceptions, memory) are the runner's (`scripts/wasm.mjs`).
+//!   `build-occt-wasm.cmd`; the static archives are linked (the browser's shipping form since
+//!   W1f, with a relink kit: they stay out of this crate's rlib, `-bundle`), or, with
+//!   `OC_WASM_LINK=side`, OCCT's side module `lib/libocct.so` (`scripts/build-occt-side.mjs`),
+//!   linked dynamically and loaded at start. The program's link flags (`-sMAIN_MODULE=2`,
+//!   exceptions, memory) are the runner's (`scripts/wasm.mjs`).
 //! - The OCCT version is pinned: the build fails on anything but [`PINNED`].
 use std::collections::{BTreeMap, BTreeSet};
 use std::{env, fs, path::{Path, PathBuf}};
@@ -141,11 +141,12 @@ fn main() {
     let kernel = file_named(&["TKernel.lib", "libTKernel.a", "libTKernel.so", "libTKernel.dylib"])
         .unwrap_or_else(|| panic!("no OCCT libraries under OCCT_DIR={}", root.display()));
     let lib = kernel.parent().unwrap().to_path_buf();
-    // WebAssembly (W1a): OCCT as one Emscripten side module, `libocct.so` next to the static
-    // archives (`build-occt-side.mjs`), is the shipping (dynamic, replaceable) configuration;
-    // without it the archives are linked into the program, as natively for tests.
+    // WebAssembly: OCCT's archives linked into the program (W1f: the browser ships this form,
+    // owner decision 2026-12-24), or with `OC_WASM_LINK=side` OCCT as one Emscripten side
+    // module, `libocct.so` next to the archives (`build-occt-side.mjs`, W1a).
     println!("cargo:rerun-if-env-changed=OC_WASM_LINK");
-    let side = emscripten && env::var("OC_WASM_LINK").as_deref() != Ok("static") && lib.join("libocct.so").exists();
+    let side = emscripten && env::var("OC_WASM_LINK").as_deref() == Ok("side");
+    assert!(!side || lib.join("libocct.so").exists(), "OC_WASM_LINK=side, but {} has no libocct.so (node scripts/wasm.mjs side)", lib.display());
     // A rebuilt OCCT (same version, other flags) relinks everything (cargo scans the folder).
     println!("cargo:rerun-if-changed={}", lib.display());
     let shared = side || (!emscripten && file_named(&["TKernel.dll", "libTKernel.so", "libTKernel.dylib"]).is_some());
@@ -190,7 +191,11 @@ fn main() {
         .collect();
     let deps = parse_targets(&files, apple);
     let order = link_order(&deps.tk, &present);
-    let kind = if shared { "dylib" } else { "static" };
+    // WebAssembly, static (the browser's form, W1f): OCCT's archives stay out of this crate's
+    // rlib (`-bundle`) and are named at the program's link, so the engine's objects and that
+    // link command make a relink kit a user can link against a modified OCCT (LGPL 2.1 §6(a);
+    // `node scripts/wasm.mjs kit`).
+    let kind = if shared { "dylib" } else if emscripten { "static:-bundle" } else { "static" };
     println!("cargo:rustc-link-search=native={}", lib.display());
     for l in &order {
         println!("cargo:rustc-link-lib={kind}={l}");

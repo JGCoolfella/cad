@@ -38,9 +38,9 @@ import { DOC_VERSION } from "../core/types";
 import { migrateDocument } from "../core/migrate";
 import { STD_FRAMES } from "../core/math";
 import { deepClone, uid } from "../core/ids";
-import { KernelClient, type KernelApi } from "../kernel/client";
+import type { KernelApi } from "../kernel/client";
 import { NativeKernelClient } from "../native/engine";
-import { invoke, isNative } from "../native/tauri";
+import { assembliesAvailable, assembliesNote, invoke, isNative } from "../native/tauri";
 import { circumcenter, emptySketch, isEmptySketch, pruneVirtualPoints } from "../sketch/model";
 import { pruneUnusedRefs } from "../sketch/refs";
 import { newSketchSystem, solveSketch, type Analysis } from "../sketch/solver";
@@ -152,11 +152,26 @@ function canon(v: unknown): string {
   return JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
 }
 
+/**
+ * The TypeScript engine's client (`KernelClient`, the Electron app's), set by `main.tsx` where
+ * it runs: the browser's web build does not contain it (OVERHAUL_PLAN W1f).
+ */
+let tsKernel: (() => KernelApi) | null = null;
+export function setKernelFactory(f: () => KernelApi) {
+  tsKernel = f;
+}
+
+function makeKernel(): KernelApi {
+  if (isNative()) return new NativeKernelClient();
+  if (!tsKernel) throw new Error("no geometry engine: neither the native engine nor the TypeScript one is installed");
+  return tsKernel();
+}
+
 export class App {
   doc: PartDocument;
   options: SystemOptions = loadOptions();
-  /** The OCCT WebAssembly worker, or the native engine inside the desktop app. */
-  kernel: KernelApi = isNative() ? new NativeKernelClient() : new KernelClient();
+  /** The native engine (the desktop app, or the browser's engine worker), or the Electron app's OCCT WebAssembly worker. */
+  kernel: KernelApi = makeKernel();
   kernelReady = false;
   result: RebuildResult | null = null;
   previewResult: RebuildResult | null = null;
@@ -2071,6 +2086,11 @@ export class App {
 
   /** Makes `s` the open document (New Assembly, or an assembly opened). */
   openAssembly(s: AssemblySession, fit = true) {
+    // The browser's three.js fallback has the native engine but no GPU renderer for assemblies.
+    if (!assembliesAvailable()) {
+      this.flash(assembliesNote(), "error");
+      return;
+    }
     if (this.asm && this.asm !== s) {
       this.asm.matePM = null;
       this.asm.movePM = null;
