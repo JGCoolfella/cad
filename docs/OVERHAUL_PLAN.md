@@ -533,7 +533,7 @@ The current app becomes the reference the new engine must match.
     Save As by path, assemblies and configurations in the browser, `assembly.js`,
     `configurations.js`, `lod.js` and `scale.js` in the browser checks (memory and times of
     the 10 000-component assembly against the native app).
-  - [x] **W1f switch the web build** — **done 2026-12-24 (section 8), not merged.** — the browser build runs the native engine; the
+  - [x] **W1f switch the web build** — **done 2026-12-24 (section 8), merged 2026-12-24.** — the browser build runs the native engine; the
     fallback without WebGPU (below); the TypeScript engine (`src/kernel/*`, replicad and its
     23 MB OCCT 7 WebAssembly) leaves the web build; the web build's licence notices, OCCT
     source and replacement instructions; `deploy-web.sh` uploads the new files (the owner
@@ -5438,7 +5438,7 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
   build" stays for the desktop installer. With W1e decision 1, the browser keeps half the
   logical processors as host workers.
 - 2026-12-24 **W1f: the web build switched to the native engine** (branch
-  `claude/w1f-switch-web-build-5552d7`, not merged; not deployed: the owner deploys).
+  `claude/w1f-switch-web-build-5552d7`; reviewed and merged 2026-12-24; not deployed: the owner deploys).
   `npm run build:web` (`scripts/build-web.mjs`, into `dist-web/`) is the browser version: the
   engine program with OCCT 8.0.1 linked in statically, the renderer, the UI in `vite build
   --mode web`, and `licenses/`. The page starts on the native engine with no parameter.
@@ -5580,3 +5580,35 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
     6. **Safari is unchecked.** Recommendation: check it on a Mac when the native app is
        packaged for macOS (same session), with the same `--browser` mechanism over
        `safaridriver`'s WebDriver BiDi.
+  - **Review (2026-12-24),** with main and the camera fix (W1e decision 6) merged in, re-run
+    independently, one window at a time:
+    - Rust 317 passed, 0 failed, 17 ignored (`OC_RENDER_REQUIRE_GPU=1`); clippy clean.
+    - Typecheck, vitest 172/172, `npm run build`, `npm run build:web`. `dist-web/assets` has
+      no `replicad*` or `kernel.worker*`.
+    - `test:wasm` 248 passed, 0 failed; `test:web-engine` and `web:render-smoke` pass.
+    - Edge, the page with no parameter: `web:smoke` (WebGPU, three.js three times, the no-GPU
+      message), `web:corpus` `corpusDiffs: []`, `web:picking`, `web:engine`, `web:assembly`,
+      `web:configurations`, `web:files`, `web:scale`, and `web:lod` 5/5.
+    - `web:relink`: identical byte for byte, relinked in 60 s, no failures.
+    - Firefox: smoke, corpus `corpusDiffs: []`, picking, files.
+    - Desktop app: `--smoke` 7 faces, `--corpus` `corpusDiffs: []`, `picking.js`,
+      `configurations.js`, `scale.js`, `assembly.js` 3/3, `lod.js` 4/4. Electron `--smoke` 7
+      faces, no errors.
+    - No check browser was left running. `deploy-web.sh` was read, not run: the same bucket,
+      region and distribution, and new files go up before `index.html`.
+    - Review note: `engine/` and `web-render/` keep fixed names, so a page loaded between two
+      of a deploy's uploads could pair a new `oc-web.js` with an old `oc_web.wasm`. Putting
+      the version or a hash in their path would close that; a small follow-up.
+  - **Owner decisions (2026-12-24, "Merge and push", accepting the reviewer's
+    recommendations).**
+    1. The relink kit and the OCCT source are offered both under `licenses/` on the site and on
+       each GitHub release.
+    2. `?module=` stays limited to localhost, after a confirmation.
+    3. `release.yml` gains `npm run build:web` and the kit when Actions works again; until then
+       the local release steps attach the kit.
+    4. The imitated software adapter in `web:smoke` is accepted; `webGpuUnusable`'s unit test
+       covers the real flag.
+    5. The engine ships without function names.
+    6. Safari is checked on a Mac when the native app is packaged for macOS.
+    **W1 is complete.** The live site still runs the TypeScript engine until the owner
+    deploys (`npm run deploy:web`).
