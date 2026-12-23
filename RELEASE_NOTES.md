@@ -3,19 +3,53 @@ OpenCAD is a from-scratch parametric 3D CAD application with a familiar workflow
 **Try it in the browser:** https://cad.greendealer.co.nz
 
 ## Downloads
-- **Windows:** `OpenCAD-0.9.0-win-x64-setup.exe` (installer). New in 0.9.0: large
-  assemblies open and rebuild much faster, and a part the geometry kernel cannot build no
-  longer takes the program down (below).
+- **Windows:** `OpenCAD-0.10.0-win-x64-setup.exe` (installer).
+- **Browser:** https://cad.greendealer.co.nz now runs the same engine as the Windows app,
+  with assemblies and configurations (below).
 - **macOS:** no installer for this release. Use the browser version, or the 0.4.2 `.dmg`.
 - `occt-8.0.1-source.tar.gz`: the source of Open CASCADE 8.0.1, the geometry library the
-  installer ships as replaceable DLLs (LGPL 2.1 with the Open CASCADE exception).
+  installer ships as replaceable DLLs and the browser version links in (LGPL 2.1 with the
+  Open CASCADE exception).
+- `opencad-web-relink-kit-0.10.0.zip`: the browser engine's object files and link command,
+  to rebuild it with a modified Open CASCADE (see its `README.txt`).
 
 The installer is not code-signed yet:
 - **Windows:** SmartScreen may say "Windows protected your PC". Click **More info → Run anyway**.
 
-**Upgrading:** 0.9.0 installs over 0.8.0, 0.7.0, 0.6.0 and 0.5.0. Files are compatible with
-0.7.0 and 0.8.0 both ways: assemblies saved by 0.9.0 also carry each part's geometry, which
-earlier versions ignore. From 0.4.x, see "Upgrading from 0.4.x" under 0.5.0.
+**Upgrading:** 0.10.0 installs over 0.9.0 down to 0.5.0. Files are unchanged from 0.9.0 and
+compatible with 0.7.0 and later both ways. From 0.4.x, see "Upgrading from 0.4.x" under 0.5.0.
+
+## What's new in 0.10.0
+**The browser version runs the Windows app's engine.** https://cad.greendealer.co.nz no
+longer uses the older engine of 0.4: parts are built by the same Rust engine on Open
+CASCADE 8.0.1, and drawn by the same renderer on WebGPU. So the browser now has:
+- **Assemblies and configurations,** as in the Windows app (they were Windows only).
+- **Persistent names** for faces, edges and vertices, and the "Missing" references of 0.5.0.
+- **A much smaller download:** about 5.8 MB on the first visit, where the old version
+  loaded about 23 MB.
+- **Speed:** a 10 000-component assembly opens in under a second (0.74–0.89 s measured in
+  Edge, against 0.5–0.8 s in the Windows app), with its parts rebuilt on several
+  background workers.
+
+**Files in the browser.** Open, Save, Save As, Insert Components and Export now use an
+Open/Save dialog in the page, by folder and file name like the Windows app:
+- **Choose Folder…** works on a folder on your computer (Edge and Chrome; the browser asks
+  for permission, and again on a later visit). Without one, files are kept in the
+  browser's own storage for this site.
+- **Import Files…** and **Import Folder…** bring files in; **Download** saves a file, or a
+  folder as a zip.
+- Firefox and Safari have no folder access, so they use the browser's storage with import
+  and download.
+
+**Browsers without WebGPU.** Recent Edge and Chrome draw with WebGPU. Where it is missing
+or only available in software, parts are drawn with WebGL instead and assemblies are
+greyed out with a note. With neither, the page says so instead of failing.
+
+**Other changes:**
+- Picking a standard view (for example Isometric) just after opening a file no longer stops
+  its zoom to fit halfway, leaving the model far too close.
+- Help > About shows the version, the build and which app this is, and in the browser links
+  to the licences, the Open CASCADE source and the relink kit.
 
 ## What's new in 0.9.0
 **Large assemblies open and rebuild fast (Windows app).** Measured on a 10 000-component
