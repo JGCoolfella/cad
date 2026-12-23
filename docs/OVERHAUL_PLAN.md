@@ -5402,7 +5402,7 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
     6. The zoom-to-fit interrupted by a standard view is fixed in a separate session
        (`camera.ts` and the scenarios tuned on the old behaviour), beside W1f.
 - 2026-12-24 **W1e decision 6: a view change no longer stops a running zoom to fit**
-  (branch `claude/wonderful-saha-850ba9`, beside W1f; not merged).
+  (branch `claude/wonderful-saha-850ba9`, beside W1f; reviewed and merged 2026-12-24: typecheck and vitest 170/170 re-run, its desktop and browser scenarios re-run with W1f merged on top).
   - **The fix.** `ViewCamera.setView`, `normalTo` and `lookFrom` without a fit box now keep
     the zoom and centre that a running transition is heading to (`headingHeight`,
     `headingTarget`, as `targetQuat` already did for the orientation), not where it has got to.
