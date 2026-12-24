@@ -12,6 +12,7 @@
 // 5. Closing with unsaved changes: Save Modified Documents with Cancel, Don't Save and Save;
 //    Save All; Close All leaves a new part.
 // 6. Times of a switch.
+// 7. Edits made while a document is being saved stay, unsaved; closing with Save asks again.
 const inv = window.opencadInvoke;
 const desktop = !!window.__TAURI_INTERNALS__;
 const fails = [];
@@ -350,6 +351,41 @@ try {
   key("keydown", desktop ? "F4" : "w", desktop ? { ctrlKey: true } : { altKey: true });
   await wait(60);
   check("closing the last new part leaves a new part", docs.tabs.length === 1 && docs.front.untouched);
+
+  // ---------------------------------------------------------------- 7. edits during a save
+  const names = async () => (await inv("asm_open", { path: `${dir}/pins.ocasm` })).doc.instances.map((i) => i.name);
+  await a.openPath(`${dir}/pins.ocasm`);
+  await idle();
+  const E = a.asm;
+  const rename = (name) => {
+    E.checkpoint("Rename");
+    E.doc.instances[1].name = name;
+    a.dirty = true;
+  };
+  rename("sent<1>");
+  const saving = E.save(E.path);
+  rename("during<1>");
+  check("saving: the assembly was saved", await saving);
+  check("saving: its edit made meanwhile is kept and unsaved", E.doc.instances[1].name === "during<1>" && a.dirty && (await names())[1] === "sent<1>", { name: E.doc.instances[1].name, dirty: a.dirty, file: await names() });
+  check("saving: and saved the next time", (await E.save(E.path)) && !a.dirty && E.doc.instances[1].name === "during<1>" && (await names())[1] === "during<1>", { dirty: a.dirty, file: await names() });
+  // A part closed with Save, edited while it is written.
+  await a.openPath(`${dir}/plate.ocpart`);
+  await idle();
+  const written = async () => JSON.parse(await inv("app_read_text", { path: `${dir}/plate.ocpart` })).features.find((f) => f.id === "f2").end1.depth;
+  await setDepth(depth + 4);
+  tab("plate").querySelector("[data-doc-close]").click();
+  await until(() => !!el("[data-save-modified-save]"));
+  el("[data-save-modified-save]").click();
+  a.doc.features.find((f) => f.id === "f2").end1.depth = depth + 5;
+  await until(() => !el("[data-save-modified]"));
+  const again = await until(() => !!el("[data-save-modified-save]"));
+  check("closing with Save: an edit made meanwhile is asked about", again && !!tab("plate") && listed() === "plate.ocpart" && (await written()) === depth + 4, { again, listed: listed(), labels: labels(), file: await written() });
+  el("[data-save-modified-save]")?.click();
+  await until(() => !tab("plate"));
+  await idle();
+  // The assembly is modified, rightly: its pins moved with the plate.
+  const height = E.built.instances.find((i) => i.id === pinId).transform.position[2] - pinZ;
+  check("closing with Save: then saved and closed", !tab("plate") && docs.textOf(`${dir}/plate.ocpart`) === undefined && near(height, 5) && (await written()) === depth + 5, { labels: labels(), height, memory: Object.keys(docs.memory), file: await written() });
 } catch (e) {
   fails.push({ name: "exception", detail: String(e?.stack ?? e) });
 }

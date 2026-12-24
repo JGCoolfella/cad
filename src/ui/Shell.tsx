@@ -156,7 +156,12 @@ export function Shell({ app }: { app: App }) {
         setSaveModified(null);
         if (keys === null) return;
         if (keys === "discard") return then();
-        void saveUnsaved(list.filter((_, k) => keys.includes(String(k)))).then((ok) => ok && then());
+        const chosen = list.filter((_, k) => keys.includes(String(k)));
+        void saveUnsaved(chosen).then((ok) => {
+          if (!ok) return;
+          // Edited again while they were being saved: asked again.
+          whenUnsavedSettled(chosen.filter((u) => (u.doc ? u.doc.modified : app.documents.textOf(u.file!) !== undefined)), then);
+        });
       },
     });
   };

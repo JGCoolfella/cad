@@ -272,6 +272,24 @@ export interface DocumentsHost {
   closed(d: DocumentState): void;
 }
 
+/**
+ * The document to go on with after a save. The engine answers with what it wrote (`saved`: the
+ * references' paths as from its file); a document edited since it was `sent` keeps the edits
+ * and takes only those paths.
+ */
+export function afterSave<D>(now: D, sent: string, saved: D, refs: (d: D) => { id: Id; path: string; absPath?: string }[]): D {
+  if (JSON.stringify(now) === sent) return saved;
+  const before = new Map(refs(JSON.parse(sent)).map((r) => [r.id, r.path]));
+  const after = new Map(refs(saved).map((r) => [r.id, r]));
+  for (const r of refs(now)) {
+    const s = after.get(r.id);
+    if (!s || before.get(r.id) !== r.path) continue;
+    r.path = s.path;
+    if (s.absPath) r.absPath = s.absPath;
+  }
+  return now;
+}
+
 /** A modified document to ask about. `doc`: open, with a tab or without; `file`: its file. */
 export interface Unsaved {
   doc: DocumentState | null;
@@ -349,13 +367,21 @@ export class Documents {
     if (d && d !== by) d.take(text);
   }
 
-  /** `file` was saved as `text`: the disk is current. An open document of it changed while it
-   * was written stays modified. */
-  saved(file: string, text: string | null = this.textOf(file) ?? null) {
-    delete this.memory[this.nameOf(file)];
-    if (text !== null) this.touch(file, text);
+  /** `file` was saved as `text`: the disk is current, unless it was changed while it was
+   * written. Then the change stays: an open document of it modified, the others reading it
+   * from memory. */
+  saved(file: string, text: string) {
     const d = this.find(file);
-    if (d) d.modified = text !== null && d.text() !== text;
+    const f = this.nameOf(file);
+    const now = d ? d.text() : (this.memory[f] ?? text);
+    if (d) d.modified = now !== text;
+    if (now === text || d?.kind === "drawing") {
+      delete this.memory[f];
+      this.touch(file, text);
+    } else {
+      this.memory[f] = now;
+      this.touch(f, now);
+    }
   }
 
   /** The unsaved changes of `file` are given up: everyone reads the disk again. */

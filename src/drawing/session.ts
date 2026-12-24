@@ -10,6 +10,7 @@
  */
 import type { App } from "../app/app";
 import type { Id } from "../core/types";
+import { afterSave } from "../app/documents";
 import { unpack } from "../native/engine";
 import { invoke } from "../native/tauri";
 import type { Component } from "../assembly/types";
@@ -478,12 +479,16 @@ export class DrawingSession {
   /** Saves to `path` (Save As) or the drawing's file; the engine makes the model paths relative. */
   async save(path: string): Promise<boolean> {
     try {
-      const r = await invoke<{ doc: DrawingDocument }>("drw_save", { doc: this.doc, path, from: this.path, overrides: this.overrides });
-      this.doc = r.doc;
+      const sent = JSON.stringify(this.doc);
+      const r = await invoke<{ doc: DrawingDocument }>("drw_save", { doc: JSON.parse(sent), path, from: this.path, overrides: this.overrides });
+      r.doc.name = stem(path);
+      const text = JSON.stringify(r.doc);
+      // Edited while the engine was saving: the edits stay, unsaved.
+      this.doc = afterSave(this.doc, sent, r.doc, (d) => d.models);
+      this.doc.name = r.doc.name;
       this.path = path;
-      this.doc.name = stem(path);
       this.app.dirty = false;
-      this.app.documents.saved(path, null);
+      this.app.documents.saved(path, text);
       this.app.flash(`Saved ${this.doc.name}`);
       this.app.changed();
       return true;

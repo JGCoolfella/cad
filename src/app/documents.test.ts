@@ -227,7 +227,7 @@ describe("Documents: one version in memory", () => {
     edit(p, "x");
     docs.activate(asm);
     asm.builtAt = docs.clock;
-    docs.saved("C:/w/p.ocpart");
+    docs.saved("C:/w/p.ocpart", docs.textOf("C:/w/p.ocpart")!);
     expect(docs.memory).toEqual({});
     expect(p.modified).toBe(false);
     expect(docs.stale(asm)).toBe(false);

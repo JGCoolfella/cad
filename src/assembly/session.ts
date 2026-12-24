@@ -16,7 +16,7 @@ import type { App, SelItem } from "../app/app";
 import type { Id, Vec3 } from "../core/types";
 import type { MassOptions } from "../app/massProps";
 import { invoke } from "../native/tauri";
-import { fileKey, nextNumber } from "../app/documents";
+import { afterSave, fileKey, nextNumber } from "../app/documents";
 import { SmartMates } from "./smart";
 import { decodeBuild, StaleBase } from "./buildReply";
 // For the native scripts (`window.opencadAsm`): build replies decoded as the session does.
@@ -1491,18 +1491,25 @@ export class AssemblySession {
    * modified until they are saved or discarded.
    */
   async save(path: string, components: string[] = this.unsaved()): Promise<boolean> {
+    const written: [string, string][] = [];
     try {
       for (const file of components) {
         if (!(file in this.overrides)) continue;
-        await saveComponent(file, this.overrides[file], this.overrides, this.quality, this.engine);
+        const text = this.overrides[file];
+        await saveComponent(file, text, this.overrides, this.quality, this.engine);
+        written.push([file, text]);
       }
-      const r = await invoke<{ doc: AssemblyDocument }>("asm_save", { session: this.engine, doc: this.doc, path, from: this.path, quality: this.quality, overrides: this.overrides });
-      for (const file of components) this.app.documents.saved(file);
-      this.doc = r.doc;
+      const sent = JSON.stringify(this.doc);
+      const r = await invoke<{ doc: AssemblyDocument }>("asm_save", { session: this.engine, doc: JSON.parse(sent), path, from: this.path, quality: this.quality, overrides: this.overrides });
+      for (const [file, text] of written) this.app.documents.saved(file, text);
+      r.doc.name = path.replace(/\\/g, "/").split("/").pop()!.replace(/\.[^.]+$/, "");
+      const text = JSON.stringify(r.doc);
+      // Edited while the engine was saving: the edits stay, unsaved.
+      this.doc = afterSave(this.doc, sent, r.doc, (d) => d.components);
+      this.doc.name = r.doc.name;
       this.path = path;
-      this.doc.name = path.replace(/\\/g, "/").split("/").pop()!.replace(/\.[^.]+$/, "");
-      this.app.documents.saved(path, JSON.stringify(this.doc));
       this.app.dirty = false;
+      this.app.documents.saved(path, text);
       this.app.flash(`Saved ${this.doc.name}`);
       return true;
     } catch (e) {
