@@ -134,7 +134,12 @@ check("selecting a view opens its PropertyManager", el("[data-view-pm]")?.datase
 check("no hidden lines yet", !s.prims().some((p) => p.pen === "hidden"));
 el('[data-view-style="hiddenLinesVisible"]').click();
 await wait(80);
-check("Hidden Lines Visible: dashed in the view and the views projected from it", ["v1", "v2"].every((id) => s.prims().some((p) => p.pen === "hidden" && p.view === id)));
+const dashed = (v) => s.prims().filter((p) => p.pen === "hidden" && p.view === v.id);
+check("Hidden Lines Visible: the view, and the views projected from it", [0, 1].every((i) => s.styleOf(views()[i]).style === "hiddenLinesVisible"), views());
+check("the top view dashes the two sides of the hole", dashed(views()[1]).length === 2, dashed(views()[1]));
+// Everything hidden from the front (the back edges, the hole's far rim) lies exactly under an
+// edge already drawn, and dashes on the outline would break it up (0.12.0's review).
+check("the front view has hidden edges, all of them under visible ones: no dashes", [...geo(front()).kind].some((k) => !(k & 4)) && dashed(front()).length === 0, dashed(front()));
 check("shaded styles are greyed", el('[data-view-style="shaded"]').disabled);
 el('[data-scale-mode="custom"]').click();
 await wait(50);
