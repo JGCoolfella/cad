@@ -211,7 +211,7 @@ html.native body > #root { background: transparent; }
 .tp-strip { display: flex; flex-direction: column; gap: 2px; padding: 4px 2px; width: 26px; }
 .tp-strip button { border: 0; background: transparent; display: flex; padding: 3px; border-radius: 2px; }
 .tp-strip button:hover { background: var(--btn-hov); }
-.tp-body { width: 260px; padding: 8px; border-left: 1px solid var(--border2); }
+.tp-body { width: 260px; padding: 8px; border-left: 1px solid var(--border2); min-height: 0; overflow-y: auto; }
 .tp-title { font-weight: 600; margin-bottom: 8px; }
 
 /* ---------- bottom ---------- */

@@ -92,6 +92,18 @@ el("[data-sheet-ok]").click();
 check("the View Palette opens with the part, the sheet empty", await until(() => el("[data-view-palette]")?.dataset.viewPalette === "block-hole.ocpart") && views().length === 0, el(".taskpane")?.textContent);
 check("nine views in the palette", await until(() => all('[data-palette-view][data-ready="1"]').length === 9), all("[data-palette-view]").map((v) => `${v.dataset.paletteView}:${v.dataset.ready}`));
 const s = a.drw;
+// In a low window the palette scrolls to its last view and nothing sticks out (0.12.0's review).
+{
+  const shell = el(".shell"), pane = el(".tp-body");
+  shell.style.height = "420px";
+  await wait(80);
+  pane.scrollTop = 1e6;
+  const last = all("[data-palette-view]").at(-1).getBoundingClientRect().bottom, bottom = pane.getBoundingClientRect().bottom;
+  check("in a low window the View Palette scrolls to its last view", pane.scrollTop > 0 && last <= bottom + 0.5 && shell.scrollHeight <= shell.clientHeight, { last, bottom, scrolled: pane.scrollTop, shell: [shell.scrollHeight, shell.clientHeight] });
+  pane.scrollTop = 0;
+  shell.style.height = "";
+  await wait(80);
+}
 const drop = async (view, p) => {
   const t = el(`[data-palette-view="${view}"]`);
   const r = t.getBoundingClientRect();
