@@ -31,6 +31,11 @@ fn dir_of(t: &Transform, d: P3) -> P3 {
     v3::sub(t.apply(d), t.apply([0.0; 3]))
 }
 
+/// Where an instance has a seed's face.
+fn moved(t: &Transform, s: &oc_doc::FaceSig) -> oc_doc::FaceSig {
+    oc_doc::FaceSig { center: t.apply(s.center), normal: dir_of(t, s.normal), name: None, ..s.clone() }
+}
+
 pub fn linear<K: Kernel>(c: &Ctx<'_, K>, f: &LinearPatternFeature, out: &mut NodeOut<K::Body>) -> FResult<()> {
     let sign = |r: bool| if r { -1.0 } else { 1.0 };
     let d1 = v3::scale(refgeom::direction_of(c, f.dir1.r#ref.as_ref())?, sign(f.dir1.reverse));
@@ -135,7 +140,9 @@ fn repeat_seeds<K: Kernel>(c: &Ctx<'_, K>, seeds: &[oc_doc::Id], all: Vec<Xf>, o
                         .iter()
                         .map(|e| oc_doc::EdgeSig { a: x.t.apply(e.a), b: x.t.apply(e.b), mid: x.t.apply(e.mid), name: None, ..e.clone() })
                         .collect(),
-                    faces: d.faces.iter().map(|s| oc_doc::FaceSig { center: x.t.apply(s.center), normal: dir_of(&x.t, s.normal), name: None, ..s.clone() }).collect(),
+                    radii: d.radii.clone(),
+                    faces: d.faces.iter().map(|s| moved(&x.t, s)).collect(),
+                    sets: d.sets.iter().map(|set| set.iter().map(|s| moved(&x.t, s)).collect()).collect(),
                     exact: true,
                 };
                 match apply_dressup(c, &inst) {
@@ -166,5 +173,6 @@ fn seed_anchor<K: Kernel>(c: &Ctx<'_, K>, id: &str) -> FResult<Option<P3>> {
         let b = t.shape.bbox(c.k)?;
         return Ok(Some(v3::mid(b.min, b.max)));
     }
-    Ok(n.dress.as_ref().and_then(|d| d.first()).and_then(|d| d.edges.first()).map(|e| e.mid))
+    let Some(d) = n.dress.as_ref().and_then(|d| d.first()) else { return Ok(None) };
+    Ok(d.edges.first().map(|e| e.mid).or_else(|| d.sets.first().and_then(|s| s.first()).map(|f| f.center)))
 }

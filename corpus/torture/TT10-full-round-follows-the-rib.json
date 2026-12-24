@@ -1,0 +1,226 @@
+{
+ "name": "TT10-full-round-follows-the-rib",
+ "description": "Rib 6 thick with a full round on top and a reference point on the rounding. Then make it 10 thick and taller: the radius follows.",
+ "fixedBy": "M5",
+ "doc": {
+  "format": "opencad-part",
+  "version": 1,
+  "name": "TT10-full-round-follows-the-rib",
+  "units": "MMGS",
+  "features": [
+   {
+    "id": "f1",
+    "name": "Sketch1",
+    "type": "sketch",
+    "plane": {
+     "kind": "std",
+     "plane": "front"
+    },
+    "sketch": {
+     "points": {
+      "origin": {
+       "id": "origin",
+       "x": 0,
+       "y": 0
+      },
+      "f1_p1": {
+       "id": "f1_p1",
+       "x": 0,
+       "y": 0
+      },
+      "f1_p2": {
+       "id": "f1_p2",
+       "x": 40,
+       "y": 0
+      },
+      "f1_p3": {
+       "id": "f1_p3",
+       "x": 40,
+       "y": 6
+      },
+      "f1_p4": {
+       "id": "f1_p4",
+       "x": 0,
+       "y": 6
+      }
+     },
+     "entities": {
+      "f1_l1": {
+       "id": "f1_l1",
+       "type": "line",
+       "p1": "f1_p1",
+       "p2": "f1_p2"
+      },
+      "f1_l2": {
+       "id": "f1_l2",
+       "type": "line",
+       "p1": "f1_p2",
+       "p2": "f1_p3"
+      },
+      "f1_l3": {
+       "id": "f1_l3",
+       "type": "line",
+       "p1": "f1_p3",
+       "p2": "f1_p4"
+      },
+      "f1_l4": {
+       "id": "f1_l4",
+       "type": "line",
+       "p1": "f1_p4",
+       "p2": "f1_p1"
+      }
+     },
+     "relations": {},
+     "dimensions": {},
+     "nextDim": 1
+    }
+   },
+   {
+    "type": "extrude",
+    "cut": false,
+    "sketchId": "f1",
+    "reverse": false,
+    "merge": true,
+    "end1": {
+     "type": "blind",
+     "depth": 20
+    },
+    "id": "f2",
+    "name": "Boss-Extrude1"
+   },
+   {
+    "type": "fillet",
+    "filletType": "fullRound",
+    "radius": 0,
+    "edges": [],
+    "faces": [],
+    "set1": [
+     {
+      "surface": "PLANE",
+      "center": [
+       20,
+       0,
+       10
+      ],
+      "normal": [
+       0,
+       -1,
+       0
+      ],
+      "area": 800
+     }
+    ],
+    "center": [
+     {
+      "surface": "PLANE",
+      "center": [
+       20.0,
+       3.0,
+       20
+      ],
+      "normal": [
+       0,
+       0,
+       1
+      ],
+      "area": 240
+     }
+    ],
+    "set2": [
+     {
+      "surface": "PLANE",
+      "center": [
+       20,
+       6,
+       10
+      ],
+      "normal": [
+       0,
+       1,
+       0
+      ],
+      "area": 800
+     }
+    ],
+    "id": "f3",
+    "name": "Fillet1"
+   },
+   {
+    "type": "refpoint",
+    "refs": [
+     {
+      "kind": "face",
+      "sig": {
+       "surface": "CYLINDRE",
+       "center": [
+        20,
+        3,
+        18.909859317102743
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ],
+       "area": 376.99111843077515
+      }
+     }
+    ],
+    "id": "f4",
+    "name": "Point1"
+   }
+  ],
+  "rollback": null
+ },
+ "edits": [
+  {
+   "op": "set",
+   "path": [
+    "features",
+    0,
+    "sketch",
+    "points",
+    "f1_p3",
+    "y"
+   ],
+   "value": 10
+  },
+  {
+   "op": "set",
+   "path": [
+    "features",
+    0,
+    "sketch",
+    "points",
+    "f1_p4",
+    "y"
+   ],
+   "value": 10
+  },
+  {
+   "op": "set",
+   "path": [
+    "features",
+    1,
+    "end1",
+    "depth"
+   ],
+   "value": 25
+  }
+ ],
+ "expect": {
+  "volume": 9570.796326794896,
+  "faces": 6,
+  "role": {
+   "f3": "round"
+  },
+  "point": {
+   "f4": [
+    20,
+    5,
+    23.183098861837905
+   ]
+  }
+ },
+ "tsEngine": "cannot build"
+}

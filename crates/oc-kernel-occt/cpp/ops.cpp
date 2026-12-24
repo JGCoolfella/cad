@@ -71,6 +71,16 @@ OpOut fillet(const Tol &tol, const Body &body, rust::Slice<const uint32_t> edges
   for (size_t i = 0; i < edges.size(); ++i) {
     const TopoDS_Edge &e = edge_at(body, edges[i]);
     const size_t from = i ? ends[i - 1] : 0, n = ends[i] - from;
+    // An edge already in a tangent chain takes the chain's radius; OCCT ignores another one.
+    if (const int c = mk.Contour(e)) {
+      size_t k = 0;
+      while (mk.Contour(edge_at(body, edges[k])) != c) ++k;
+      const size_t f0 = k ? ends[k - 1] : 0;
+      bool same = ends[k] - f0 == n;
+      for (size_t x = 0; same && x < 2 * n; ++x) same = radii[2 * f0 + x] == radii[2 * from + x];
+      if (!same) fail("refused", "Edges that run smoothly into each other must have the same radius");
+      continue;
+    }
     const double r1 = radii[2 * from + 1], r2 = radii[2 * (from + n) - 1];
     if (n <= 2) {
       if (r1 == r2) mk.Add(r1, e);

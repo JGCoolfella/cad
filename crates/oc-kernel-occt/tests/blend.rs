@@ -383,6 +383,33 @@ fn full_rounds_turned() {
     ]);
 }
 
+/// The radius is what was asked for at both ends, the same shape from either end, and never
+/// outside the values given (OCCT's own interpolation of (0, 2) (0.25, 5) (1, 6) goes to 6.6).
+#[test]
+fn control_points_hold_their_radii() {
+    let k = kernel();
+    let b = block(&k, 40.0, 30.0, 20.0);
+    let e = edge_at(&k, &b, [40.0, 15.0, 20.0]);
+    let run = |points: Vec<(f64, f64)>| {
+        let op = k.fillet(&b, &[FilletEdge { edge: e, radius: Radius::Points(points) }]).unwrap();
+        let t = k.topology(&op.body).unwrap();
+        let end = |n: P3, y: f64| {
+            let area = t.faces[flat(&k, &op.body, n, y)[0].index()].area;
+            ((800.0 - area) / Q).sqrt()
+        };
+        // Where the fillet begins on the top: 40 minus the radius there.
+        let least = t.faces[flat(&k, &op.body, Z, 20.0)[0].index()].area;
+        (24000.0 - k.mass_properties(&op.body).unwrap().volume, end(neg(Y), 0.0), end(Y, 30.0), least)
+    };
+    let (v, front, back, top) = run(vec![(0.0, 2.0), (0.25, 5.0), (1.0, 6.0)]);
+    assert!((front - 2.0).abs() < 1e-3 && (back - 6.0).abs() < 1e-3, "{front} {back}");
+    let (w, front, back, _) = run(vec![(0.0, 6.0), (0.75, 5.0), (1.0, 2.0)]);
+    assert!((front - 6.0).abs() < 1e-3 && (back - 2.0).abs() < 1e-3, "{front} {back}");
+    assert!((v - w).abs() < 2e-3 * v, "{v} {w}");
+    // Never more than 6 wide, 5 or more after the first quarter.
+    assert!(top > 1200.0 - (7.5 * 5.0 + 22.5 * 6.0) && top < 1200.0 - (7.5 * 2.0 + 22.5 * 5.0), "{top}");
+}
+
 /// The new faces come from what the plan's names need: both sides of a face blend, the
 /// centre of a full round, the vertex of a corner chamfer.
 #[test]

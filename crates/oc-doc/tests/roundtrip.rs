@@ -491,7 +491,7 @@ fn version_1_origin_vertices_become_the_origin_kind() {
 }
 
 /// References in a JSON document: face signatures, edge signatures, vertices (vertex
-/// references and the non-null `vertex` of an end condition).
+/// references, the non-null `vertex` of an end condition and that of a chamfer).
 fn count_refs(v: &serde_json::Value, n: &mut [usize; 3]) {
     match v {
         serde_json::Value::Object(m) => {
@@ -505,6 +505,9 @@ fn count_refs(v: &serde_json::Value, n: &mut [usize; 3]) {
                 n[2] += 1;
             }
             if m.get("vertex").is_some_and(|x| x.is_array()) && m.contains_key("depth") {
+                n[2] += 1;
+            }
+            if m.get("vertex").is_some_and(|x| x.is_object()) && m.contains_key("distance") {
                 n[2] += 1;
             }
             m.values().for_each(|x| count_refs(x, n));

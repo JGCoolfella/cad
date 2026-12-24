@@ -1,0 +1,174 @@
+{
+ "name": "TT11-corner-chamfer-follows",
+ "description": "Box with a vertex chamfer (3, 4 and 5 along the edges) on one corner and a reference point on it. Then double the width.",
+ "fixedBy": "M5",
+ "doc": {
+  "format": "opencad-part",
+  "version": 1,
+  "name": "TT11-corner-chamfer-follows",
+  "units": "MMGS",
+  "features": [
+   {
+    "id": "f1",
+    "name": "Sketch1",
+    "type": "sketch",
+    "plane": {
+     "kind": "std",
+     "plane": "front"
+    },
+    "sketch": {
+     "points": {
+      "origin": {
+       "id": "origin",
+       "x": 0,
+       "y": 0
+      },
+      "f1_p1": {
+       "id": "f1_p1",
+       "x": 0,
+       "y": 0
+      },
+      "f1_p2": {
+       "id": "f1_p2",
+       "x": 40,
+       "y": 0
+      },
+      "f1_p3": {
+       "id": "f1_p3",
+       "x": 40,
+       "y": 30
+      },
+      "f1_p4": {
+       "id": "f1_p4",
+       "x": 0,
+       "y": 30
+      }
+     },
+     "entities": {
+      "f1_l1": {
+       "id": "f1_l1",
+       "type": "line",
+       "p1": "f1_p1",
+       "p2": "f1_p2"
+      },
+      "f1_l2": {
+       "id": "f1_l2",
+       "type": "line",
+       "p1": "f1_p2",
+       "p2": "f1_p3"
+      },
+      "f1_l3": {
+       "id": "f1_l3",
+       "type": "line",
+       "p1": "f1_p3",
+       "p2": "f1_p4"
+      },
+      "f1_l4": {
+       "id": "f1_l4",
+       "type": "line",
+       "p1": "f1_p4",
+       "p2": "f1_p1"
+      }
+     },
+     "relations": {},
+     "dimensions": {},
+     "nextDim": 1
+    }
+   },
+   {
+    "type": "extrude",
+    "cut": false,
+    "sketchId": "f1",
+    "reverse": false,
+    "merge": true,
+    "end1": {
+     "type": "blind",
+     "depth": 20
+    },
+    "id": "f2",
+    "name": "Boss-Extrude1"
+   },
+   {
+    "type": "chamfer",
+    "chamferType": "vertex",
+    "distance": 4,
+    "edges": [],
+    "vertex": {
+     "p": [
+      40,
+      30,
+      20
+     ]
+    },
+    "id": "f3",
+    "name": "Chamfer1"
+   },
+   {
+    "type": "refpoint",
+    "refs": [
+     {
+      "kind": "face",
+      "sig": {
+       "surface": "PLANE",
+       "center": [
+        38.666666666666664,
+        28.666666666666668,
+        18.666666666666668
+       ],
+       "normal": [
+        0.5773502691896257,
+        0.5773502691896257,
+        0.5773502691896257
+       ],
+       "area": 13.856406460551018
+      }
+     }
+    ],
+    "id": "f4",
+    "name": "Point1"
+   }
+  ],
+  "rollback": null
+ },
+ "edits": [
+  {
+   "op": "set",
+   "path": [
+    "features",
+    0,
+    "sketch",
+    "points",
+    "f1_p2",
+    "x"
+   ],
+   "value": 80
+  },
+  {
+   "op": "set",
+   "path": [
+    "features",
+    0,
+    "sketch",
+    "points",
+    "f1_p3",
+    "x"
+   ],
+   "value": 80
+  }
+ ],
+ "expect": {
+  "volume": 47989.333333333336,
+  "faces": 7,
+  "role": {
+   "f3": "corner"
+  },
+  "point": {
+   "f4": [
+    78.66666666666667,
+    28.666666666666668,
+    18.666666666666668
+   ]
+  }
+ },
+ "tsEngine": "cannot build"
+}

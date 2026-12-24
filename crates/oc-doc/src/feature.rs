@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{EdgeSig, FaceSig, GeomRef, Id, PlaneRef, SketchData, Vec2, Vec3};
+use crate::{EdgeSig, FaceSig, GeomRef, Id, PlaneRef, SketchData, Vec2, Vec3, VertexName};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Feature {
@@ -318,7 +318,31 @@ pub struct RevolveFeature {
     pub contours: Option<Vec<Vec2>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// Fillets that are not along picked edges. The faces they use are in fields of their own
+/// (`set1`, `set2`, `center`) and `edges` and `faces` stay empty, so an engine that does not
+/// know them fails instead of filleting something else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FilletType {
+    /// Between `set1` and `set2`.
+    Face,
+    /// Replaces `center` by a rounding tangent to all three sets. `radius` is not used.
+    FullRound,
+}
+
+/// Radii along one edge of a Variable Size Fillet, from the `a` to the `b` end of its
+/// reference.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct EdgeRadii {
+    pub start: f64,
+    pub end: f64,
+    /// Control points: position along the edge (between 0 and 1) and radius, ascending.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<[f64; 2]>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FilletFeature {
     pub radius: f64,
     /// Variable Size Fillet: radius at the end of each edge (start = radius).
@@ -326,6 +350,23 @@ pub struct FilletFeature {
     pub radius2: Option<f64>,
     pub edges: Vec<EdgeSig>,
     pub faces: Vec<FaceSig>,
+    /// Absent: a constant, multi radius or variable size fillet of `edges` and `faces`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fillet_type: Option<FilletType>,
+    /// Multi Radius Fillet: the radius of each item of `edges`, then of `faces`; `null` or
+    /// missing: `radius`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radii: Option<Vec<Option<f64>>>,
+    /// Variable Size Fillet: the radii of each item of `edges`; `null` or missing: `radius`
+    /// to `radius2`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variable: Option<Vec<Option<EdgeRadii>>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub set1: Vec<FaceSig>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub center: Vec<FaceSig>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub set2: Vec<FaceSig>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -334,9 +375,24 @@ pub enum ChamferType {
     Equal,
     DistanceDistance,
     AngleDistance,
+    /// Cuts the corner at `vertex` off, `distance`, `distance2` and `distance3` along its
+    /// three edges (in the order of their persistent names).
+    Vertex,
+    /// Along `edges`, where their faces offset by `distance` meet.
+    OffsetFace,
+    /// Between `set1` (`distance`) and `set2` (`distance2`).
+    FaceFace,
 }
 
+/// A model vertex: its position when picked, and its persistent name.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VertexRef {
+    pub p: Vec3,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<VertexName>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChamferFeature {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -351,6 +407,15 @@ pub struct ChamferFeature {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flip: Option<bool>,
     pub edges: Vec<EdgeSig>,
+    /// Vertex chamfer: the third distance; absent (like `distance2`): `distance`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance3: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertex: Option<VertexRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub set1: Vec<FaceSig>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub set2: Vec<FaceSig>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -602,10 +667,20 @@ pub struct ImportedFeature {
     pub data: String,
 }
 
+/// A face whose wall has its own thickness.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FaceThickness {
+    pub face: FaceSig,
+    pub thickness: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ShellFeature {
     pub thickness: f64,
     /// Faces removed (open faces).
     pub faces: Vec<FaceSig>,
     pub outward: bool,
+    /// Multi-thickness Faces: walls that differ from `thickness`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub thicknesses: Vec<FaceThickness>,
 }

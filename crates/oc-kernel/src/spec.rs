@@ -86,8 +86,8 @@ pub enum Radius {
     /// size fillet with two vertices).
     Linear(f64, f64),
     /// Radii at positions along the edge (`(position, radius)`, position 0 at its start to 1
-    /// at its end, ascending, both ends included), changing smoothly between them
-    /// (SOLIDWORKS' variable size fillet with control points).
+    /// at its end, ascending, both ends included), changing smoothly between them and never beyond
+    /// them (SOLIDWORKS' variable size fillet with control points).
     Points(Vec<(f64, f64)>),
 }
 

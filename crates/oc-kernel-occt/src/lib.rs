@@ -18,6 +18,7 @@ mod convert;
 // exception (it is the FFI boundary, checked by cxx's static assertions).
 #[allow(unsafe_code)]
 mod ffi;
+mod law;
 
 use cxx::UniquePtr;
 use oc_kernel::validate as v;
@@ -240,8 +241,10 @@ impl Kernel for OcctKernel {
             if !along || (points.len() > 1 && points[points.len() - 1].0 != 1.0) {
                 return Err(KernelError::input(k, "radii must run along the edge, from 0 to 1"));
             }
-            for (at, r) in points {
-                v::positive(k, "fillet radius", r)?;
+            for (_, r) in &points {
+                v::positive(k, "fillet radius", *r)?;
+            }
+            for (at, r) in law::eased(points) {
                 radii.extend([at, r]);
             }
             ends.push(radii.len() as u32 / 2);

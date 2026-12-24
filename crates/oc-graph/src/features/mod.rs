@@ -82,7 +82,17 @@ fn shell<K: Kernel>(c: &Ctx<'_, K>, f: &ShellFeature) -> FResult<()> {
         return Err("Select at least one face to remove".into());
     }
     let open = c.find_faces(&f.faces, "faces to remove")?;
-    let spec = ShellSpec { open, thickness: f.thickness, outward: f.outward, special: vec![] };
+    let mut special = vec![];
+    let mut lost = 0;
+    for x in &f.thicknesses {
+        match c.find_face(&x.face)? {
+            Some((_, face)) if special.iter().any(|(g, _)| *g == face) => {}
+            Some((_, face)) => special.push((face, x.thickness)),
+            None => lost += 1,
+        }
+    }
+    c.partly_missing(lost, f.thicknesses.len(), special.is_empty(), "faces with their own thickness")?;
+    let spec = ShellSpec { open, thickness: f.thickness, outward: f.outward, special };
     c.set_body(c.shell(&s, &spec)?);
     Ok(())
 }

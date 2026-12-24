@@ -483,7 +483,7 @@ fn a_reference_to_a_pattern_instance_survives_skipping_another() {
     let (edge, _) = t.edges.iter().enumerate().find(|(_, e)| e.faces.len() == 2 && e.faces.iter().all(inst5)).expect("an edge inside instance 5");
     let sig = oc_naming::signature::edge_sig(t, Some(&body.names), oc_kernel::EdgeId(edge as u32));
     assert!(sig.name.is_some());
-    let fillet = oc_doc::FilletFeature { radius: 0.5, radius2: None, edges: vec![sig], faces: vec![] };
+    let fillet = oc_doc::FilletFeature { radius: 0.5, radius2: None, edges: vec![sig], ..Default::default() };
     let at = doc.features.iter().position(|f| f.id.as_str() == "f12").unwrap() + 1;
     doc.features.insert(at, std::sync::Arc::new(oc_doc::Feature::new("f99", "Fillet9", oc_doc::FeatureKind::Fillet(fillet))));
     let status = |reb: &Rebuild<Body>| reb.steps.iter().find(|s| s.status.id == "f99").unwrap().status.clone();

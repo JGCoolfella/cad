@@ -279,9 +279,15 @@ impl Feature {
             }
             FeatureKind::Fillet(x) => {
                 x.edges.iter_mut().for_each(|e| f(RefSlot::Edge(e)));
-                x.faces.iter_mut().for_each(|s| f(RefSlot::Face(s)));
+                x.faces.iter_mut().chain(&mut x.set1).chain(&mut x.center).chain(&mut x.set2).for_each(|s| f(RefSlot::Face(s)));
             }
-            FeatureKind::Chamfer(x) => x.edges.iter_mut().for_each(|e| f(RefSlot::Edge(e))),
+            FeatureKind::Chamfer(x) => {
+                x.edges.iter_mut().for_each(|e| f(RefSlot::Edge(e)));
+                x.set1.iter_mut().chain(&mut x.set2).for_each(|s| f(RefSlot::Face(s)));
+                if let Some(v) = &mut x.vertex {
+                    f(RefSlot::Vertex { p: &v.p, name: &mut v.name });
+                }
+            }
             FeatureKind::LinearPattern(p) => {
                 for d in std::iter::once(&mut p.dir1).chain(&mut p.dir2) {
                     if let Some(r) = &mut d.r#ref {
@@ -296,7 +302,10 @@ impl Feature {
                 d.neutral.iter_mut().for_each(|r| geom_slots(r, f));
                 d.faces.iter_mut().for_each(|s| f(RefSlot::Face(s)));
             }
-            FeatureKind::Shell(s) => s.faces.iter_mut().for_each(|x| f(RefSlot::Face(x))),
+            FeatureKind::Shell(s) => {
+                s.faces.iter_mut().for_each(|x| f(RefSlot::Face(x)));
+                s.thicknesses.iter_mut().for_each(|x| f(RefSlot::Face(&mut x.face)));
+            }
             FeatureKind::Sweep(_) | FeatureKind::Loft(_) | FeatureKind::Rib(_) | FeatureKind::Imported(_) => {}
         }
     }
