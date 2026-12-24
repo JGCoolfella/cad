@@ -24,7 +24,7 @@ use oc_kernel::validate as v;
 use oc_kernel::{
     BBox, BooleanOp, ChamferEdge, ChamferSize, Check, Distance, DraftSpec, FilletEdge, Hlr, HlrItem, HlrView, KResult,
     Kernel, KernelError, LoftSpec, MassProps, Mesh, MeshParams, Op, OpKind, Plane, PrismSpec, Primitive, Radius,
-    RevolveSpec, ShellSpec, SweepOrientation, SweepSpec, Target, Tolerances, Topology, Transform,
+    Region, RevolveSpec, Segment, ShellSpec, SweepOrientation, SweepSpec, Target, Tolerances, Topology, Transform, Wire,
 };
 
 /// OCCT version this crate was built against, and whether it is linked statically or as
@@ -305,6 +305,22 @@ impl Kernel for OcctKernel {
         }
         let flat: Vec<f64> = m.iter().flatten().copied().collect();
         op(k, ffi::transform(&self.ffi_tol, body.raw(), &flat))
+    }
+
+    fn curve(&self, s: &Segment) -> KResult<Body> {
+        let w = Wire::new(vec![s.clone()]);
+        v::wire(OpKind::Query, &w, self.tol.confusion)?;
+        let b = ffi::make_curve(&self.ffi_tol, &convert::segment(s)).map_err(|e| convert::error(OpKind::Query, e))?;
+        Ok(Body::new(b))
+    }
+
+    fn planar_face(&self, r: &Region) -> KResult<Body> {
+        for w in std::iter::once(&r.outer).chain(&r.holes) {
+            v::closed_wire(OpKind::Query, w, self.tol.confusion)?;
+        }
+        let input = convert::regions(std::slice::from_ref(r));
+        let b = ffi::make_face(&self.ffi_tol, &input[0]).map_err(|e| convert::error(OpKind::Query, e))?;
+        Ok(Body::new(b))
     }
 
     fn compound(&self, bodies: &[&Body]) -> KResult<Op<Body>> {

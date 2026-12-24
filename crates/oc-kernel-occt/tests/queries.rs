@@ -91,6 +91,36 @@ fn distances() {
     assert!(near(d.distance, 0.0));
 }
 
+/// Curves and planar faces as bodies of their own (sketch entities and reference planes in
+/// Evaluate > Measure, H1b): exact geometry, and usable as distance targets.
+#[test]
+fn curves_and_planar_faces() {
+    let k = kernel();
+    let arc = k.curve(&Segment::Arc { a: [5.0, 0.0, 1.0], mid: [0.0, 5.0, 1.0], b: [-5.0, 0.0, 1.0] }).unwrap();
+    let t = k.topology(&arc).unwrap();
+    assert_eq!((t.faces.len(), t.edges.len(), t.vertices.len()), (0, 1, 2));
+    let Curve::Circle { center, radius, .. } = t.edges[0].curve else { panic!("{:?}", t.edges[0]) };
+    assert!(near(radius, 5.0) && v3::dist(center, [0.0, 0.0, 1.0]) < 1e-9 && near(t.edges[0].length, 5.0 * PI));
+    let circle = k.curve(&Segment::Circle { center: [0.0; 3], normal: Z, radius: 2.0 }).unwrap();
+    assert!(near(k.topology(&circle).unwrap().edges[0].length, 4.0 * PI));
+    let line = k.curve(&Segment::Line { a: [10.0, -5.0, 0.0], b: [10.0, 5.0, 0.0] }).unwrap();
+    let d = k.distance(Target::Edge(&circle, EdgeId(0)), Target::Edge(&line, EdgeId(0))).unwrap();
+    assert!(near(d.distance, 8.0) && v3::dist(d.a, [2.0, 0.0, 0.0]) < 1e-6);
+    assert!(k.curve(&Segment::Spline { points: vec![[0.0; 3]] }).is_err());
+
+    let face = k.planar_face(&Region::new(rect(-10.0, -10.0, 10.0, 10.0, 7.0)).with_hole(circle_wire_at(7.0))).unwrap();
+    let t = k.topology(&face).unwrap();
+    assert_eq!((t.faces.len(), t.edges.len()), (1, 5));
+    assert!(near(t.faces[0].area, 400.0 - PI));
+    let d = k.distance(Target::Face(&face, FaceId(0)), Target::Point([5.0, 5.0, 0.0])).unwrap();
+    assert!(near(d.distance, 7.0));
+    assert!(k.planar_face(&Region::new(Wire::new(vec![Segment::Line { a: [0.0; 3], b: [1.0, 0.0, 0.0] }]))).is_err());
+}
+
+fn circle_wire_at(z: f64) -> Wire {
+    circle(0.0, 0.0, 1.0, z)
+}
+
 #[test]
 fn tessellation() {
     let k = kernel();

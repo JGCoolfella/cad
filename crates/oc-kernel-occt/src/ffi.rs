@@ -165,6 +165,10 @@ pub mod bridge {
         fn make_point(x: f64, y: f64, z: f64) -> UniquePtr<Body>;
         /// Straight edge from `ab[0..3]` to `ab[3..6]` (a distance target).
         fn make_segment(ab: &[f64]) -> Result<UniquePtr<Body>>;
+        /// One curve as a body with a single edge.
+        fn make_curve(tol: &Tol, seg: &SegIn) -> Result<UniquePtr<Body>>;
+        /// A planar region as a body with a single face.
+        fn make_face(tol: &Tol, region: &RegionIn) -> Result<UniquePtr<Body>>;
         /// Faces, edges, vertices.
         fn body_counts(body: &Body) -> [u32; 3];
         fn solid_count(body: &Body) -> u32;

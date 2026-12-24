@@ -6,12 +6,13 @@
 //! cache makes repeated lists cheap.
 use crate::asm::{self, AsmState};
 use crate::bodymesh;
+use crate::measure::{self, Entity, Located, MeasureOptions, MeasureRef};
 use crate::pack::Packer;
 use oc_doc::{EdgeSig, FaceSig, Feature, RefSlot};
 use oc_asm::Assembler;
 use oc_doc::AssemblyDocument;
 use oc_graph::{CancelToken, Shape};
-use oc_kernel::{BooleanOp, Curve, EdgeId, Kernel, MeshParams, Target, Topology, P3};
+use oc_kernel::{v3, BooleanOp, Curve, EdgeId, Kernel, MeshParams, Topology, P3};
 use oc_kernel_occt::{Body, OcctKernel};
 use oc_mesh::{MeshOptions, RenderMesh};
 use oc_naming::{resolve, Live, Rules};
@@ -48,16 +49,7 @@ impl MeshStore {
 pub type Reply = Result<Value, String>;
 pub type BytesReply = Result<Vec<u8>, String>;
 
-/// Measure tool entity (`MeasureRef` in `src/kernel/protocol.ts`).
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-pub enum MeasureRef {
-    Face { sig: FaceSig },
-    Edge { sig: EdgeSig },
-    Vertex { p: P3 },
-}
-
-#[derive(Deserialize, Clone, Copy)]
+#[derive(Deserialize, Clone, Copy, Debug)]
 pub struct Frame {
     pub origin: P3,
     pub x: P3,
@@ -71,7 +63,7 @@ pub enum Job {
     Rebuild { features: Vec<Arc<Feature>>, preview: Option<Arc<Feature>>, quality: f64, config: Option<String>, reply: Sender<BytesReply> },
     Export { features: Vec<Arc<Feature>>, format: String, quality: f64, reply: Sender<BytesReply> },
     MassProps { features: Vec<Arc<Feature>>, opts: Box<crate::mass::MassOptions>, reply: Sender<Reply> },
-    Measure { features: Vec<Arc<Feature>>, refs: Vec<MeasureRef>, reply: Sender<Reply> },
+    Measure { features: Vec<Arc<Feature>>, refs: Vec<MeasureRef>, opts: Box<MeasureOptions>, reply: Sender<Reply> },
     Convert { features: Vec<Arc<Feature>>, frame: Frame, edges: Vec<EdgeSig>, faces: Vec<FaceSig>, reply: Sender<Reply> },
     ClearCache,
     AsmOpen { path: PathBuf, reply: Sender<Reply> },
@@ -82,7 +74,7 @@ pub enum Job {
     AsmRef { path: Vec<oc_doc::Id>, entity: Box<oc_doc::MateEntity>, quality: f64, reply: Sender<Reply> },
     AsmMass { quality: f64, opts: Box<crate::mass::MassOptions>, reply: Sender<Reply> },
     AsmInterference { opts: oc_asm::InterferenceOptions, quality: f64, reply: Sender<Reply> },
-    AsmMeasure { picks: Vec<asm::Pick>, quality: f64, reply: Sender<Reply> },
+    AsmMeasure { refs: Vec<MeasureRef>, opts: Box<MeasureOptions>, quality: f64, reply: Sender<Reply> },
     AsmSave { doc: Box<AssemblyDocument>, path: PathBuf, from: Option<PathBuf>, quality: f64, overrides: asm::Overrides, reply: Sender<Reply> },
     DrwOpen { path: PathBuf, reply: Sender<Reply> },
     DrwViews { doc: Box<oc_doc::DrawingDocument>, path: Option<PathBuf>, views: Vec<crate::drawing::ViewReq>, quality: f64, overrides: asm::Overrides, reply: Sender<BytesReply> },
@@ -222,8 +214,8 @@ impl Engine {
             Job::MassProps { features, opts, reply } => {
                 let _ = reply.send(self.mass_props(&features, &opts));
             }
-            Job::Measure { features, refs, reply } => {
-                let _ = reply.send(self.measure(&features, &refs));
+            Job::Measure { features, refs, opts, reply } => {
+                let _ = reply.send(self.measure(&features, &refs, &opts));
             }
             Job::Convert { features, frame, edges, faces, reply } => {
                 let _ = reply.send(self.convert(&features, frame, &edges, &faces));
@@ -251,8 +243,8 @@ impl Engine {
             Job::AsmInterference { opts, quality, reply } => {
                 let _ = reply.send(asm::interference(&mut self.asm, &self.asm_state, &self.store, &opts, quality));
             }
-            Job::AsmMeasure { picks, quality, reply } => {
-                let _ = reply.send(asm::measure(&mut self.asm, &self.asm_state, &picks, quality));
+            Job::AsmMeasure { refs, opts, quality, reply } => {
+                let _ = reply.send(asm::measure(&mut self.asm, &self.asm_state, &refs, &opts, quality));
             }
             Job::AsmDrag { instance, grab, target, lever, reply } => {
                 let _ = reply.send(asm::drag(&mut self.asm_state, &instance, grab, target, lever));
@@ -419,34 +411,37 @@ impl Engine {
         crate::mass::part(self.asm.regen.kernel(), &body.body, opts)
     }
 
-    fn measure(&mut self, features: &[Arc<Feature>], refs: &[MeasureRef]) -> Reply {
+    /// Evaluate > Measure in a part: the selected faces and edges are found on the final body
+    /// by reference; the rest is [`crate::measure`]'s, as for assemblies.
+    fn measure(&mut self, features: &[Arc<Feature>], refs: &[MeasureRef], opts: &MeasureOptions) -> Reply {
         let body = self.final_body(features)?;
         let k = self.asm.regen.kernel();
-        let rules = Rules::default();
         let topo = match &body {
-            Some(b) => Some(b.topo(k).map_err(|e| e.message.clone())?),
+            Some(b) => Some(Rc::new(b.topo(k).map_err(|e| e.message.clone())?.clone())),
             None => None,
         };
-        let mut targets = vec![];
-        for r in refs.iter().take(2) {
-            let t = match (r, &body, topo) {
-                (MeasureRef::Vertex { p }, _, _) => Target::Point(*p),
-                (MeasureRef::Face { sig }, Some(b), Some(t)) => match resolve::face(&Live::new(t, &b.names), sig, &rules) {
-                    Some(f) => Target::Face(&b.body, f.id),
-                    None => return Ok(Value::Null),
-                },
-                (MeasureRef::Edge { sig }, Some(b), Some(t)) => match resolve::edge(&Live::new(t, &b.names), sig, &rules) {
-                    Some(e) => Target::Edge(&b.body, e.id),
-                    None => return Ok(Value::Null),
-                },
-                _ => return Ok(Value::Null),
+        let rules = Rules::default();
+        let find = |r: &MeasureRef| -> Option<Located> {
+            let (b, t) = (body.as_ref()?, topo.as_ref()?);
+            let live = Live::new(t, &b.names);
+            let at = match r.entity() {
+                MeasureRef::Face { sig } => Entity::Face(resolve::face(&live, sig, &rules)?.id),
+                MeasureRef::Edge { sig } => Entity::Edge(resolve::edge(&live, sig, &rules)?.id),
+                _ => return None,
             };
-            targets.push(t);
-        }
-        let mut it = targets.into_iter();
-        let (Some(a), Some(b)) = (it.next(), it.next()) else { return Ok(Value::Null) };
-        let d = k.distance(a, b).map_err(err)?;
-        Ok(json!({ "distance": d.distance, "p1": d.a, "p2": d.b }))
+            Some(Located { body: b.body.clone(), topo: t.clone(), at })
+        };
+        // A picked vertex comes from the display mesh: take the body's own point.
+        let exact = |r: &MeasureRef| match (r, &topo) {
+            (MeasureRef::Vertex { p }, Some(t)) => {
+                let near = t.vertices.iter().map(|v| (v3::dist(*v, *p), *v)).min_by(|a, b| a.0.total_cmp(&b.0));
+                MeasureRef::Vertex { p: near.filter(|n| n.0 < 1e-3).map_or(*p, |n| n.1) }
+            }
+            _ => r.clone(),
+        };
+        let refs: Vec<MeasureRef> = refs.iter().map(exact).collect();
+        let on = refs.iter().map(find).collect();
+        measure::measure(k, &refs, on, opts.project.as_ref().and_then(find), opts)
     }
 
     /// Convert Entities: model edges (and the boundary edges of faces) projected onto the

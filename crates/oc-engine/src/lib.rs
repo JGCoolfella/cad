@@ -5,6 +5,7 @@
 //!   the renderer through the [`engine::MeshStore`].
 //! - [`asm`]: assemblies (open, build, drag, evaluate, save).
 //! - [`mass`]: Evaluate > Mass Properties of parts and assemblies (H1a).
+//! - [`measure`]: Evaluate > Measure of parts and assemblies (H1b).
 //! - [`drawing`]: drawings (open, views by hidden-line removal, save; H2a).
 //! - [`pack`]: the binary reply layout (`OCR1`); [`bodymesh`]: a body as the webview's `BodyMesh`.
 //! - [`request`]: a command by name with the webview's arguments, as one entry (the browser's
@@ -20,5 +21,6 @@ pub mod drawing;
 pub mod engine;
 pub mod hosts;
 pub mod mass;
+pub mod measure;
 pub mod pack;
 pub mod request;

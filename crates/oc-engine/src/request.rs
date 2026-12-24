@@ -16,8 +16,9 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::asm::{self, Overrides, Pick};
-use crate::engine::{BytesReply, Engine, Frame, Job, MeasureRef, Reply};
+use crate::asm::{self, Overrides};
+use crate::engine::{BytesReply, Engine, Frame, Job, Reply};
+use crate::measure::{MeasureOptions, MeasureRef};
 
 /// The commands [`request`] serves: every `engine_*`, `asm_*` and `drw_*` command of the
 /// desktop app and its text file commands.
@@ -109,6 +110,8 @@ struct AsmMassArgs {
 struct Measure {
     features: Vec<Feature>,
     refs: Vec<MeasureRef>,
+    #[serde(default)]
+    options: Option<MeasureOptions>,
 }
 
 #[derive(Deserialize)]
@@ -155,8 +158,10 @@ struct Interference {
 
 #[derive(Deserialize)]
 struct AsmMeasure {
-    picks: Vec<Pick>,
+    refs: Vec<MeasureRef>,
     quality: f64,
+    #[serde(default)]
+    options: Option<MeasureOptions>,
 }
 
 #[derive(Deserialize)]
@@ -241,7 +246,7 @@ fn job(cmd: &str, a: Value) -> Result<(Job, Pending), String> {
         }
         "engine_measure" => {
             let x: Measure = args(cmd, a)?;
-            (Job::Measure { features: arcs(x.features), refs: x.refs, reply: tj }, json)
+            (Job::Measure { features: arcs(x.features), refs: x.refs, opts: Box::new(x.options.unwrap_or_default()), reply: tj }, json)
         }
         "engine_convert" => {
             let x: Convert = args(cmd, a)?;
@@ -279,7 +284,7 @@ fn job(cmd: &str, a: Value) -> Result<(Job, Pending), String> {
         }
         "asm_measure" => {
             let x: AsmMeasure = args(cmd, a)?;
-            (Job::AsmMeasure { picks: x.picks, quality: x.quality, reply: tj }, json)
+            (Job::AsmMeasure { refs: x.refs, opts: Box::new(x.options.unwrap_or_default()), quality: x.quality, reply: tj }, json)
         }
         "asm_drag" => {
             let x: Drag = args(cmd, a)?;

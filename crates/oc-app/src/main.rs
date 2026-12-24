@@ -24,8 +24,9 @@ mod smoke;
 mod view;
 mod webview_watch;
 
-use engine::{Job, MeasureRef, MeshStore};
+use engine::{Job, MeshStore};
 use oc_doc::{EdgeSig, FaceSig, Feature};
+use oc_engine::measure::{MeasureOptions, MeasureRef};
 use oc_view::{pick, scene_dto};
 use scene_dto::{CameraDto, SceneDto};
 use std::sync::mpsc::{channel, Sender};
@@ -94,9 +95,10 @@ async fn engine_mass_props(s: State<'_, AppState>, features: Vec<Feature>, optio
 }
 
 #[tauri::command]
-async fn engine_measure(s: State<'_, AppState>, features: Vec<Feature>, refs: Vec<MeasureRef>) -> Result<serde_json::Value, String> {
+async fn engine_measure(s: State<'_, AppState>, features: Vec<Feature>, refs: Vec<MeasureRef>, options: Option<MeasureOptions>) -> Result<serde_json::Value, String> {
     let features = arcs(features);
-    ask(&s, |reply| Job::Measure { features, refs, reply }).await
+    let opts = Box::new(options.unwrap_or_default());
+    ask(&s, |reply| Job::Measure { features, refs, opts, reply }).await
 }
 
 #[tauri::command]
@@ -164,10 +166,11 @@ async fn asm_interference(s: State<'_, AppState>, selected: Vec<Vec<String>>, co
     ask(&s, |reply| Job::AsmInterference { opts, quality, reply }).await
 }
 
-/// Measure in the open assembly (G1c): picked entities of occurrences.
+/// Measure in the open assembly (G1c, H1b): picked entities of occurrences.
 #[tauri::command]
-async fn asm_measure(s: State<'_, AppState>, picks: Vec<asm::Pick>, quality: f64) -> Result<serde_json::Value, String> {
-    ask(&s, |reply| Job::AsmMeasure { picks, quality, reply }).await
+async fn asm_measure(s: State<'_, AppState>, refs: Vec<MeasureRef>, quality: f64, options: Option<MeasureOptions>) -> Result<serde_json::Value, String> {
+    let opts = Box::new(options.unwrap_or_default());
+    ask(&s, |reply| Job::AsmMeasure { refs, opts, quality, reply }).await
 }
 
 #[tauri::command]
