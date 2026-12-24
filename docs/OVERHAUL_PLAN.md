@@ -6120,7 +6120,19 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
   - Deviations: no Create multiple views, Import Annotations, breaking alignment, locking a
     view, copying sheets, or opening the model from a view (greyed); shaded styles are drawn
     as hidden lines removed; the *Trimetric direction is the model window's own.
-  - Checks (GUI and browser checks one at a time): CHECKS_HERE
+  - Checks (GUI and browser checks one at a time): Rust 357 passed, 0 failed, 18 ignored
+    (`oc-engine` again after its last fix); clippy clean; typecheck; vitest 203/203;
+    `npm run build`, `npm run build:web`; `test:wasm` 288 passed, 0 failed, 19 ignored;
+    `test:web-engine` ok. Desktop app: `--smoke` 7 faces, `drawing.js`,
+    `drawing-views.js`, `assembly.js` ok. Edge: `web:smoke` (no failures), `web:files`,
+    `web:drawing`, `web:drawing-views`, `web:assembly`, `web:corpus` ok. Firefox (three.js
+    fallback): both drawing scenarios ok.
+  - Found by the checks and fixed: a damaged cache entry overflowed a size on 32 bits (the
+    browser's engine) instead of being refused; with automatic update off, a view still
+    followed its model once the View Palette had read the changed part.
+  - Merging with M1 (`claude/m1-document-tabs-06bb53`) conflicts in eight files, one or two
+    places each. The hand-over note `h2b-drawing-views.md` says how to resolve them. The merge
+    itself is not done or tested.
   - **Owner questions** (each with a recommendation):
     1. **Make Drawing from Part/Assembly opens the View Palette**, with an option to insert
        Standard 3 View as in 0.11.0 (🔍). Recommendation: keep the palette as the default.
