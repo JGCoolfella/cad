@@ -6073,3 +6073,97 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
     documents, file associations, drag and drop.
   - Phase H continues beside it.
   - Written up as phase M (section 6).
+- 2026-12-24 **M5a done: fillets, chamfers and shell.** Branch `claude/m5-fillets-shell-956046`.
+  - **Split.** The package is two sessions' work: M5a (this entry) is everything except setback
+    fillets, which are M5b. Multiple radius fillet and control points turned out cheap and are in
+    M5a.
+  - **Pass bar, set before building anything:** `BRepCheck` valid, one solid, volume within 1e-6
+    (relative) of the closed form (bounds where there is none), the expected number of faces.
+    Harness: `spikes/m5-fillets/` (`audit1` to `audit3`, OCCT 8.0.1 directly). `audit1` 61 of 87
+    cases passed, `audit2` 41 of 93, `audit3` (the shell as built) 36 of 36.
+  - **Torture results: the operations we had.**
+
+    | Case | OCCT 8.0.1 | Time |
+    |---|---|---|
+    | Corners of 2 or 3 different radii; concave meeting convex; variable meeting constant | right | 10-40 ms, variable 250 ms |
+    | Radius ≥ the step it runs along | clean error | |
+    | Cylinder rim up to r = R, pocket floors, rim larger than the fillet it meets, pipe tee r 1-3 | right | 10-40 ms |
+    | Stadium rim with r ≥ its end radius; boss 2 mm from the edge with r = 2 | invalid solid, already refused by our check | |
+    | A second radius on an edge of the same tangent chain | **the second radius is ignored without a word**; refused now when it differs | |
+    | Shell thinner than the fillets | right | ~20 ms |
+    | Shell as thick as a fillet's radius, or thicker | error; right now | ~60 ms |
+    | Block with every edge r = 2, open top, t = 1 | invalid; right now | ~65 ms |
+    | The same with t = 2 or 3 | **the part unchanged, reported as shelled: a silent wrong solid in 0.11.0**; right now | ~65 ms |
+    | Shell at a concave edge, outward shell | right with rounded joins (2699.92 mm³ where sharp corners give 2704): question 1 | |
+
+  - **Torture results: the new types.**
+
+    | Type | OCCT directly | Built on top | Ships |
+    |---|---|---|---|
+    | Face fillet, Face Face chamfer | no operation | remove what lies between the sets, then fillet or chamfer the edge: exact, 5-35 ms | yes |
+    | Full round | its fillet fails when two radii use up the face | tangent cylinder or torus as cutter or filler: exact, 10-20 ms | yes, for flat (also leaning), turned and grooved centres |
+    | Vertex chamfer | no operation | half-space cut: exact, 10-18 ms | yes, outer corners of three straight edges |
+    | Offset Face chamfer | no operation | two-distance chamfer from where the offset faces meet: exact | yes, symmetric |
+    | Multi-thickness shell | `SetOffsetOnFace` exact with the Intersection join, except tangent faces that differ | walls measured before the result is accepted | yes; tangent faces that differ are refused |
+    | Multiple radius, control points | exact; the law through control points overshoots (2, 5, 6 reached 6.6) | a monotone law, sampled 8 times between points | yes |
+    | Setback | no operation | `BRepOffsetAPI_MakeFilling`: works only on a box corner with equal radii (tolerance 7e-4 to 2.5e-3 mm, no closed form) | **no**, M5b; greyed |
+
+  - **What refuses, with a sentence on the feature:** a full round of slanted ends or a centre
+    that is neither flat nor coaxial; vertex chamfers at filleted, inner or curved corners or
+    longer than an edge; face sets that do not meet; shells whose walls would meet; tangent
+    faces with different thicknesses. Nothing returns a body it has not checked.
+  - **Built.** Kernel: `blend.cpp`, `round.cpp`, `shell.cpp`, `local.cpp`, `law.rs`,
+    `KernelError::Refused`. Document: optional fields only (`filletType`, `radii`, `variable`,
+    `set1`, `center`, `set2`; `distance3`, `vertex`; `thicknesses`), no schema change; the face
+    sets have fields of their own and `edges` stays empty, so an older engine fails instead of
+    filleting something else. Names: `blend`, `round`, `corner` (section 3.1). Patterns and
+    mirrors repeat the new types with their parents. Configurations and equations reach the new
+    dimensions (`radii.0`, `thicknesses.0.thickness`: paths through lists are new).
+  - **UI.** Type buttons at the top, a selection box per face set, Chamfer Method, Attached
+    Radii with callouts on the model, Set All, Multi-thickness Settings; labels checked against
+    the reference help. Not there yet and greyed: Asymmetric, Chord Width, Hold Line, conic and
+    curvature continuous profiles, Smooth / Straight transition, setback.
+  - **Fixed on the way.** While a fillet or chamfer previewed, a second edge was looked up by its
+    number on the preview in the model before it, so another edge could be taken; and editing a
+    fillet and clicking an edge dropped the ones it had. Picks are now references, found again
+    on the model shown.
+  - **Golden changed (its own commit).** The failure inventory's H10 and H11 (shells of filleted
+    blocks) were recorded as failing; both now build, checked against closed forms. No other
+    golden changed.
+  - **Edit tests.** `corpus/torture` TT9 to TT14 (upstream edits under each new type, closed
+    forms), run by `oc-graph`'s `blends` test natively and in WebAssembly; the TypeScript
+    oracle does not see them. The frozen engine refuses each new type on the feature
+    (`engine.test.ts`).
+  - **Known limits.** A full round of a disc's rim is two faces (the torus's own seam). An
+    instance of a face fillet on a large shared face needs one coplanar face there. Released
+    versions up to 0.11.0 ignore `thicknesses` and build such a shell with one thickness.
+  - **Checks.** All green at the end. `cargo test --workspace` 367 passed, 18 ignored; clippy
+    clean; typecheck; `npm test` 204; `npm run build`; `npm run test:wasm` 298 passed, 19
+    ignored; `web-engine.mjs`; `npm run build:web` (engine 24.1 MB). Desktop: smoke, corpus
+    (17 parts, no differences), picking, mass properties, configurations and the new
+    `native:fillets`. Browser (Edge, WebGPU): smoke with its fallbacks, corpus (no
+    differences), picking and `web:fillets`. Electron smoke. Not run: Firefox, the installer,
+    the relink kit.
+    Failures on the way: `oc-graph`'s `threads` test counts the edit tests, and needed 32 for
+    26; `fillets.js` failed twice because it read the preview before it was built (the script
+    was wrong, not the app); reading the code after that showed that a box selection without
+    Ctrl emptied a fillet's items, now fixed and in the scenario.
+  - **Deviations.** The PropertyManager controls change the feature directly, as in every
+    other PropertyManager; the commands are still Fillet, Chamfer and Shell. Unconfirmed
+    behaviour that shapes geometry (below) is marked 🔍 in `FEATURE_SPEC.md` and asked here
+    rather than made a system option: an option would make one file build differently on two
+    machines. `src/render/viewport.ts` and `src/app/app.ts` are over the module size already;
+    the new code went into `src/app/dressup.ts` and `src/ui/DressupPM.tsx`.
+  - **Questions for the owner** (each with a recommendation):
+    1. *Sharp or rounded joins in one-thickness shells.* At a concave outer edge, and at the
+       outer edges of an outward shell, the wall is rounded (as since the first version);
+       SOLIDWORKS appears to keep them sharp. Recommended: change to sharp once somebody has
+       checked in SOLIDWORKS; it changes existing parts and two goldens (H12, the corpus part
+       `shell-outward`). With Multi-thickness Faces the joins are sharp already.
+    2. *Setback fillets* (M5b). Recommended: later, for corners of flat faces only, or leave
+       them out if nobody misses them.
+    3. *Tangent faces with different shell thicknesses* are refused. Recommended: keep; a step
+       between them would have to be invented.
+    4. *A shell with no face removed* (closed and hollow) is in the reference help and not here;
+       the closed offset it needs is already built inside the shells thicker than a fillet, but
+       not offered or tested on its own. Recommended: add it as a small package.
