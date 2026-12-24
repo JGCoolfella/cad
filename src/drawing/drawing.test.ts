@@ -416,6 +416,22 @@ describe("the drawing session", () => {
     expect(s.outdated(s.view("v1")!)).toBe(false);
   });
 
+  it("undoing a Delete after the model changed asks for the view again", async () => {
+    const { s } = await standard3();
+    revision = "r1";
+    await s.refresh();
+    s.select(["v3"]);
+    s.deleteViews(["v3"]);
+    await s.compute();
+    revision = "r2";
+    await s.refresh();
+    calls.length = 0;
+    s.undo();
+    await s.compute();
+    expect(calls.map((c) => c.views.map((v) => v.id))).toEqual([["v3"]]);
+    expect(s.geometry.get("v3")!.key).toMatch(/^r2/);
+  });
+
   it("sheets: add, rename, reorder, delete, each undone; the sheet on screen is computed first", async () => {
     const { app, s } = await standard3();
     s.camera = { cx: 1, cy: 2, zoom: 3 };

@@ -524,7 +524,7 @@ The current app becomes the reference the new engine must match.
   Order: H1a → H1b ∥ H1c (disjoint dialogs; both touch `commands.ts` and
   `oc_asm::evaluate` lightly) → H1d.
 - [ ] **H2 Drawings:** exact HLR on the kernel, views, dimensions. Designed 2026-12-24
-  (section 8); split into H2a–H2g, in this order: H2a → H2b → H2c → H2d, H2e and H2g after
+  (section 8); split into H2a–H2g, in this order: H2a → H2b1 → H2c → H2d; H2b2, H2e and H2g after
   H2c (each can run beside H2d), H2f last (H2g added at the H2a review, owner 2026-12-24).
   Design:
   1. **Document.** `.ocdrw` is a zip container like `.ocasm` (`document.json`, format
@@ -570,12 +570,23 @@ The current app becomes the reference the new engine must match.
     pan and zoom, save and open. Checks: `oc-kernel-occt` and `oc-graph` HLR tests, `oc-doc`
     and `oc-engine` drawing tests, vitest `src/drawing/drawing.test.ts`, `native:drawing`
     and `web:drawing` (`crates/oc-app/scripts/drawing.js`).
-  - [ ] **H2b (L) Views.** Model View PM with the View Palette (drag views onto the sheet),
-    Projected View, the Drawing View PM (orientation, scale, display style, tangent edges),
-    hidden lines visible and wireframe in the UI, shaded views from `oc-render` images,
-    assembly drawings, more sheets (tabs, Add Sheet), view caches in `.ocdrw` and out-of-date
-    views updated when a model changes, HLR on hosts and host workers, draft quality if
-    measured necessary. Checks: assembly corpus HLR goldens, a scenario with a changed model.
+  - [ ] **H2b (L) Views.** Split 2026-12-24 (section 8):
+    - [x] **H2b1 Views, sheets, assemblies** — **done 2026-12-24 (section 8).** Model View PM
+      with the View Palette (drag views onto the sheet), Projected View, the Drawing View PM
+      (configuration, orientation, scale, display style, tangent edges), hidden lines visible
+      and wireframe in the UI, assembly drawings, more sheets (tabs, Add Sheet, rename,
+      reorder, delete), view caches in `.ocdrw`, views that follow a changed model, HLR of
+      assemblies in groups on worker threads. Checks: `corpus/drawings/hlr-assemblies.json`,
+      `oc-doc` and `oc-engine` drawing tests, vitest, `native:drawing-views` and
+      `web:drawing-views` (`crates/oc-app/scripts/drawing-views.js`, with a changed part and
+      a changed component).
+    - [ ] **H2b2 (M) Shaded views and faster large assemblies.** Shaded and shaded with edges
+      from `oc-render` images; components that cannot be seen left out of the hidden-line
+      calls (2–11 % of a 10,000-component assembly's pieces are visible); in the browser HLR
+      on the host workers (one thread there now); draft quality only if still needed.
+      Smaller view commands: break / default alignment, Lock View Position, Copy Sheet and
+      dragging views between sheets, Open Part/Assembly from a view (with M1's tabs), Create
+      multiple views. Can run beside H2c–H2e.
   - [ ] **H2c (L) Dimensions and annotations.** References by persistent names through HLR
     sources; Smart Dimension on views (linear, radial, diameter, angular), Model Items, Note,
     Center Mark, Centerline, dangling annotations when the model changes, Document

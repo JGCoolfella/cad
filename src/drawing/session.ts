@@ -189,6 +189,8 @@ export class DrawingSession {
     this.recheck = true;
     this.forced ||= update;
     for (const p of this.previews.values()) p.stale = true;
+    // Deleted views' results may be out of date too: undo asks for them again.
+    this.retired.clear();
     return this.compute();
   }
 
@@ -259,7 +261,8 @@ export class DrawingSession {
     try {
       for (const views of [reqs.filter((q) => shown.has(q.id)), reqs.filter((q) => !shown.has(q.id))]) if (views.length) await this.request(views, update);
     } catch (e) {
-      for (const q of reqs) if (!this.geometry.has(q.id)) this.computedFor.delete(q.id);
+      // Not answered: asked for again by the next change (a view kept from before stays).
+      for (const q of reqs) if (!q.have) this.computedFor.delete(q.id);
       this.app.flash(`Drawing views failed: ${(e as Error).message ?? e}`, "error");
     } finally {
       this.computing = false;
