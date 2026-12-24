@@ -6598,6 +6598,9 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
       2026-12-25: keep the tested installer.** The 0.12.0 release has it back (SHA-256
       `e4245b53…`), and the workflow now uploads only what a release lacks. The releases up to
       0.11.0 keep GitHub's builds.
+      W1f's decision 3 (the workflow also builds the browser version and attaches the relink
+      kit once Actions works) is not carried out: the release steps here attach the kit, and
+      only a tag pushed without them would lack it. The owner has been told.
     - The Engine workflow had failed on every push to `main` since 19 November at least. Three
       causes, corrected 2026-12-25:
       - Clippy 1.100 (the runners; 1.99.1 here) applies `needless_range_loop` to fields as well:
@@ -6607,3 +6610,7 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
       - macOS: `webview_watch.rs` has code that only Windows uses. Checked here by compiling
         `oc-app` with its Windows parts switched off: the same errors before, none after.
       - Clippy no longer keeps the tests from running, and one run lists everything that fails.
+      - Checked here: Rust 394 passed, clippy, vitest 260/260; 385 passed on a checkout with LF
+        line ends without `oc-app`, as Linux has it. To watch for on Linux and macOS: the
+        geometry hosts answer on standard output there, not on a pipe of their own (G3d), which
+        `a_host_that_prints_to_standard_output_still_answers` tests.
