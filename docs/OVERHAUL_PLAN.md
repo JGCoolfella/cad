@@ -725,6 +725,146 @@ The current app becomes the reference the new engine must match.
   W1; the browser's 4 GB per worker makes it more pressing, W1e measures the scale
   assembly); kernel crashes in the engine (after W1, G3b question 1).
 
+### Phase M: modelling and documents (owner 2026-12-24; beside phase H)
+
+After 0.11.0 the owner chose, from the reviewer's list of the gaps that hurt most in everyday
+part modelling, the ones they would use regularly, and added two of their own: tabs for
+several open documents (better than SOLIDWORKS, which handles this poorly) and a browser
+session that survives a reload. "Anything else adjacent" is in scope. Phase H carries on
+beside it (H1b–H1d, H2b–H2g; owner: "keep H1 and H2 going"). Tracks run in parallel; packages
+inside a track in order. Sizes as in section 6; an L package may be split when it starts.
+
+**Track D: documents and sessions**
+- [ ] **M1 (L) Document tabs.** Several parts, assemblies and drawings open in one window,
+  each with its own document, undo history, selection, camera, display, FeatureManager state
+  (expansion, scroll, rollback) and open PropertyManager.
+  - A tab strip over the graphics area: type icon, name, `*` when modified, close button,
+    middle-click to close, drag to reorder; context menu Save, Close, Close Others, Close
+    All, Copy Path, Show in Folder (desktop).
+  - Where SOLIDWORKS loses the thread, keep it:
+    - a part or sub-assembly opened from an assembly opens in a tab grouped with its parent;
+      a breadcrumb (`Assembly1 › Bracket<1>`) returns to the parent with the component
+      selected;
+    - the assembly tab's menu lists its components to open directly;
+    - a drawing's tab names its model;
+    - an edit in one tab shows at once in every tab that uses the document (from memory, as
+      Open Part has since G1b);
+    - documents loaded only as references stay out of the strip.
+  - Switching:
+    - Ctrl+Tab / Ctrl+Shift+Tab open a most-recently-used switcher with each document's
+      name, type and thumbnail;
+    - Ctrl+1…9 jump to a tab; Ctrl+F6 goes to the next one (as SOLIDWORKS); Ctrl+W and
+      Ctrl+F4 close;
+    - the Window menu lists the open documents, with Save All and Close All.
+  - New, Open, New Drawing, Make Drawing from Part and Open Part open tabs instead of
+    replacing the document (supersedes H2a decision 3 and G1b's return stack). Save
+    Modified Documents and closing the window cover every open tab.
+  - Engine: a session per open document (regenerator, caches, meshes). Background tabs
+    give back their GPU meshes under a memory budget and rebuild them from the cache when
+    shown.
+  - Both apps; Electron stays single-document (frozen).
+  - Split view (two documents side by side, and the 2- and 4-viewport layouts of one
+    document, FEATURE_SPEC section 1) if the renderer's views allow it in the same package;
+    otherwise M1b.
+  - Checks: unit tests of the document manager; a scenario (`tabs.js`, native and
+    browser) that opens a part, an assembly and a drawing of the part, switches, undoes per
+    document, sees an edit reach the other tabs and closes with unsaved changes.
+- [ ] **M2 (M–L) Sessions, recovery and recent documents.** After M1.
+  - Browser: the session survives a reload or a browser restart: the open tabs, the active
+    one, each document's view and its unsaved edits, journalled in the browser's storage
+    and restored at start.
+    - A chosen folder reconnects with one click when the browser asks for permission again
+      (its handle has been kept since W1e).
+    - A file changed on disk since asks which version to keep.
+  - Both apps:
+    - Auto-recover: Options > Backup/Recover, every n minutes; after a crash a Document
+      Recovery list offers each recovered document with its time (Open, Save As, Discard).
+    - Backup copies on save (number per document; next to the file or in a folder).
+    - "Open last used document(s) at start up" (desktop option; the browser always
+      restores).
+  - Recent documents: the File menu list; the R key's Recent Documents browser
+    (thumbnails, pinning, recent folders; FEATURE_SPEC section 10); a Welcome dialog at
+    start 🔍.
+  - Desktop:
+    - double-clicking `.ocpart`, `.ocasm` or `.ocdrw` opens it in the running app as a tab
+      (one instance; the installer registers the file types — an installer change, not a
+      release-workflow change);
+    - files dropped on the window open, and dropped on an assembly they are inserted as
+      components (as SOLIDWORKS).
+  - Every way of storing files behind one interface (desktop file system, a browser
+    folder, the browser's storage), so a cloud provider can be added later without
+    changing the UI (owner: no cloud storage yet, perhaps later).
+  - Checks: unit tests of the journal; a scenario that edits, reloads and finds the edits;
+    a killed process recovered; native and browser.
+
+**Track T: FeatureManager**
+- [ ] **M3 (M) FeatureManager editing.** After M1 merges (both change `FeatureTree.tsx`).
+  - Reorder features by drag. A move above a feature's parents or below its children is
+    refused with the reason, as SOLIDWORKS does; persistent names keep the references.
+  - Folders: Add to New Folder, Create New Folder, drag in and out, rename; deleting a
+    folder keeps its features.
+  - Parent/Child..., Feature Properties... (name, description, suppressed).
+  - Dynamic reference visualisation: parent and child arrows on hover (option).
+  - Checks: a reordered part equals the same features built in that order (goldens); a
+    scenario.
+
+**Track C: modelling (the owner's choices)**
+- [ ] **M4 (M–L) Multibody.**
+  - The Solid Bodies folder: each body can be hidden, shown, coloured, isolated, deleted or
+    kept.
+  - Feature Scope: which bodies a boss, cut, fillet or pattern acts on.
+  - Combine (Add, Subtract, Common), Split (by planes, faces or sketches), Move/Copy Body
+    (translate, rotate), Delete/Keep Body, Intersect.
+  - Bodies have persistent names (section 3). Mass Properties and Measure work per body.
+  - Checks: new corpus parts with goldens; a scenario.
+- [ ] **M5 (L) Fillets, chamfers and shell.**
+  - Full round, face (two face sets) and setback fillets.
+  - Chamfer Vertex, Offset Face and Face Face.
+  - Multi-thickness shell.
+  - Evidence-gated: what OCCT 8's fillet and offset algorithms do is measured on a torture
+    set first. What they can't do reliably is recorded with its alternative, not shipped
+    half-working.
+  - Checks: the torture set and corpus goldens.
+- [ ] **M6 (L; likely M6a curves and threads, M6b holes) Curves, threads and holes.**
+  - Curves: Helix and Spiral (pitch, revolutions or height, taper, start angle,
+    direction), Projected Curve, Split Line (projection, intersection), Composite Curve,
+    Curve Through XYZ / Reference Points.
+  - Thread: modelled ISO metric and inch threads on cylindrical edges, external or
+    internal, start offset, trimmed by the end faces.
+  - Cosmetic Thread: kept on the hole or cylinder, drawn in the model, read by drawings for
+    hole callouts (H2c).
+  - Hole Wizard: ANSI inch sizes, tapered taps (NPT, ISO 7), the cosmetic thread option;
+    Advanced Hole (stacks of near- and far-side elements).
+  - Checks: helix length and pitch against the closed form; thread volume; the hole
+    tables per standard.
+- [ ] **M7 (L) Sweep, loft and boundary.** Uses M6's curves when they are in.
+  - Sweep: guide curves, twist along the path, start/end tangency, merge tangent faces,
+    profile orientation and twist options.
+  - Loft: guide curves, centerline, start/end constraints (normal to profile, direction
+    vector, tangent to face).
+  - Boundary Boss/Base and Cut (curves in two directions).
+  - Checks: goldens on new corpus parts.
+- [ ] **M8 (L) Direct editing.**
+  - Instant3D drag handles: select a face of a feature and drag its dimensions, with a ruler
+    and snapping to geometry.
+  - Delete Face (delete, delete and patch, delete and fill) and Move Face (offset,
+    translate, rotate), on native and imported (STEP) bodies, with persistent names.
+  - Checks: an OCCT defeaturing torture set; a drag scenario.
+- [ ] **M9 (L, split when started) Surfaces.** After M4, M6 (Split Line) and M7 (Boundary).
+  - Surface bodies (a Surface Bodies folder).
+  - Extruded, Revolved, Swept, Lofted, Boundary, Planar, Offset, Ruled and Filled Surface.
+  - Knit (with Try to form solid), Thicken, Trim, Extend, Untrim, Cut With Surface, Replace
+    Face.
+
+**Later (in scope, not regular use; owner 2026-12-24)**
+- [ ] **M10** More patterns: curve-, sketch- and table-driven, fill, variable.
+- [ ] **M11** Sketch Text, Wrap, Dome.
+- [ ] **M12** Design tables; dimension names (`D1@Sketch1`) usable in equations.
+- [ ] **M13** Sketching gaps (FEATURE_SPEC section 4): 3D sketch (sooner if M7's guide
+  curves need it), arc slots, partial ellipse, parabola, conic, SketchXpert, Quick Snaps,
+  Shift length snaps, split/jog/segment, ordinate and baseline dimensions, blocks, derived
+  sketches, sketch pictures.
+
 ### Order
 
 ```
@@ -732,9 +872,11 @@ The current app becomes the reference the new engine must match.
 P1, P2, P3, P4 (parallel; P1 first if only one)
 E1, E2 (parallel) → E3 → E4 → E5 → E6
 F1 → F2 → F3 → G → W1 → H
+                         ∥ M (owner 2026-12-24)
 ```
 
-W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
+W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). Phase M
+(modelling and documents) runs beside phase H (owner, 2026-12-24).
 
 ---
 
@@ -5916,3 +6058,15 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
       symbols** (datums, feature control frames, surface finish) after H2c, so part drawings
       can go to a machine shop.
     - Released as 0.11.0.
+- 2026-12-24 **Phase M planned (owner).** After 0.11.0 the reviewer listed the gaps that hurt
+  most in everyday part modelling. Asked which they would use regularly, the owner chose the
+  feature tree, fillets and shell, threads and holes, multibody, sweep/loft options, direct
+  editing and surface tools. Patterns, text/wrap/dome and design tables stay in the plan for
+  later.
+  - The owner added tabs for several open documents and sub-parts ("better than official
+    SOLIDWORKS, which does this quite poorly") and a browser session that survives a reload
+    without reopening files every time. No cloud storage yet, but perhaps later, so storage
+    goes behind one interface. Anything adjacent is in scope: recovery, backups, recent
+    documents, file associations, drag and drop.
+  - Phase H continues beside it.
+  - Written up as phase M (section 6).
