@@ -151,7 +151,7 @@ fn cylinder(k: &OcctKernel) -> Body {
 #[test]
 fn sharp_joins() {
     let k = &kernel();
-    let (t0, t1) = (volume(k, &tee(k, 0.0)), volume(k, &tee(k, 1.0)));
+    let (t0, t1, t3) = (volume(k, &tee(k, 0.0)), volume(k, &tee(k, 1.0)), volume(k, &tee(k, -3.0)));
     // The open run: its cavity goes on through the removed end.
     let end = |k: &OcctKernel, b: &Body| flat(k, b, Z, 20.0);
     torture(vec![
@@ -171,6 +171,23 @@ fn sharp_joins() {
         ("pipe tee outwards", Want::Solid(t1 - 121.0 * PI - t0, 9), Box::new(move |k| {
             let b = tee(k, 0.0);
             shell(k, &b, &[end(k, &b)], 1.0, true, vec![])
+        })),
+        // Thicker walls came out valid with a wrong inside before the facing check (8038 mm³).
+        ("pipe tee, thick walls", Want::Solid(t0 - t3 - 49.0 * PI * 3.0, 9), Box::new(move |k| {
+            let b = tee(k, 0.0);
+            shell(k, &b, &[end(k, &b)], 3.0, false, vec![])
+        })),
+        // Closed form 7520.288249, which adaptive integration gives too; the standard one these
+        // tests measure with is 6e-6 high here.
+        ("pipe cross", Want::Within(7520.288249 * (1.0 - 1e-5), 7520.288249 * (1.0 + 1e-5), 13), Box::new(move |k| {
+            let arm = Wire::new(vec![Segment::Circle { center: [0.0; 3], normal: RIGHT, radius: 6.0 }]);
+            let b = fuse(k, &tee(k, 0.0), &prism(k, Region::new(arm), [-30.0, 0.0, 0.0]).body);
+            shell(k, &b, &[end(k, &b)], 2.0, false, vec![])
+        })),
+        ("pipe tee, three ends open", Want::Solid(t0 - t3 - (2.0 * 49.0 + 9.0) * PI * 3.0, 7), Box::new(move |k| {
+            let b = tee(k, 0.0);
+            let ends = [end(k, &b), flat(k, &b, BOTTOM, -20.0), flat(k, &b, RIGHT, 30.0)];
+            shell(k, &b, &ends, 3.0, false, vec![])
         })),
     ]);
 }

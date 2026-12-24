@@ -20,9 +20,13 @@
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
+#include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRep_Tool.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <GProp_GProps.hxx>
+#include <Precision.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <gp_Cylinder.hxx>
@@ -45,11 +49,6 @@ struct Walls {
       if (s.first.IsSame(f)) return s.second;
     return thickness;
   }
-  double least() const {
-    double t = thickness;
-    for (const auto &s : special) t = std::min(t, s.second);
-    return t;
-  }
 };
 
 // Edges between two walls whose offset faces move apart: sharp and convex outwards, sharp
@@ -69,7 +68,8 @@ std::vector<TopoDS_Shape> parting_edges(const TopoDS_Shape &s, const Walls &w) {
 // How the walls meet at those edges: sharp in every case.
 enum class Join {
   Extend,  // OCCT extends the offset faces until they meet; fails on many curved edges
-  Unround, // OCCT puts a pipe or sphere in between, which is then removed
+  Unround, // OCCT puts a pipe or sphere in between, which is then removed; for a closed offset
+           // only (removing them from an open one gave valid parts with the wrong inside)
 };
 
 // BRepOffsetAPI_MakeThickSolid with a thickness per face, and its walls sharp.
@@ -115,7 +115,8 @@ private:
     ShapeMap vertices;
     TopExp::MapShapes(s, TopAbs_VERTEX, vertices);
     for (int i = 1; i <= vertices.Extent(); ++i) add(vertices(i));
-    if (rounds.empty()) return;
+    // Never the rounded wall instead of the sharp one.
+    if (rounds.empty()) fail("failed", "the walls of the shell do not meet at a sharp edge");
     TopoDS_Shape body = myShape;
     if (body.ShapeType() == TopAbs_SHELL) body = BRepBuilderAPI_MakeSolid(TopoDS::Shell(body)).Shape();
     auto op = std::make_unique<BRepAlgoAPI_Defeaturing>();
@@ -308,30 +309,93 @@ struct Plain {
   }
 };
 
-// No face removed: the part with a closed space inside, or a closed skin around its space.
-Built closed(const Tol &tol, const Body &b, const Walls &w, const std::vector<TopoDS_Shape> &fillets, Join how) {
+// The walls next to a flat face to remove go straight up to it, and none of them is removed.
+bool straight_opening(const TopoDS_Shape &s, const Walls &w, const TopoDS_Shape &open) {
+  const BRepAdaptor_Surface top(TopoDS::Face(open));
+  if (top.GetType() != GeomAbs_Plane) return false;
+  const gp_Dir n = top.Plane().Axis().Direction();
+  EdgeFaces ef = edge_faces(s);
+  for (const TopoDS_Edge &e : edges_of(open)) {
+    std::vector<TopoDS_Face> two = faces_of(ef, e);
+    if (two.size() != 2) return false;
+    const TopoDS_Face &wall = two[0].IsSame(open) ? two[1] : two[0];
+    if (w.is_open(wall)) return false;
+    const BRepAdaptor_Surface a(wall);
+    const double tol = Precision::Angular();
+    if (!(a.GetType() == GeomAbs_Plane && a.Plane().Axis().Direction().IsNormal(n, tol)) &&
+        !(a.GetType() == GeomAbs_Cylinder && a.Cylinder().Axis().Direction().IsParallel(n, tol)) &&
+        !(a.GetType() == GeomAbs_SurfaceOfExtrusion && a.Direction().IsParallel(n, tol)))
+      return false;
+  }
+  return true;
+}
+
+// `volume` can be out by 3e-6 on crossing cylinders; this one is out by less than 1e-8.
+double exact_volume(const TopoDS_Shape &s) {
+  GProp_GProps g;
+  BRepGProp::VolumeProperties(s, g, 1e-5, true);
+  return g.Mass();
+}
+
+// The part and its closed offset as the two sides of the result: with no face removed a
+// closed space inside, or a closed skin around the space of the part. Faces to remove are
+// opened by prisms between the two sides.
+Built two_sided(const Tol &tol, const Body &b, const Walls &w, const std::vector<TopoDS_Shape> &fillets, Join how) {
   std::unique_ptr<Plain> plain;
   if (fillets.empty()) check_tangent_walls(b.s, w);
   else plain = std::make_unique<Plain>(tol, b, w, fillets);
+  const TopoDS_Shape from = plain ? plain->op.Shape() : b.s;
+  Walls all = plain ? plain->w : w;
+  for (const auto &f : all.open)
+    if (!straight_opening(from, all, f)) fail("failed", "the walls of the shell do not meet at a sharp edge");
+  const std::vector<TopoDS_Shape> open = std::move(all.open);
+  all.open.clear();
   ThickSolid mk;
-  mk.perform(tol, plain ? plain->op.Shape() : b.s, plain ? plain->w : w, how);
+  mk.perform(tol, from, all, how);
   const TopoDS_Shape other = solid_of(mk.Shape());
-  // One side must lie wholly inside the other: nothing of the inner one is left outside.
   const TopoDS_Shape &outer = w.outward ? other : b.s, &inner = w.outward ? b.s : other;
+  std::vector<TopoDS_Shape> tools{inner};
+  double cut = exact_volume(inner);
+  std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>> rims; // removed face, end of its prism
+  for (const auto &f : open)
+    for (ShapeList::Iterator it(mk.Generated(f)); it.More(); it.Next()) {
+      const std::vector<Inside> in = inside_points(TopoDS::Face(f), 1);
+      if (in.empty()) fail("failed", "the face to remove has no inside");
+      // From the opening to the space, not the other way round: OCCT then joins the round
+      // walls of the two in every order of the openings.
+      const gp_Vec way = in[0].normal * (w.outward ? -w.thickness : w.thickness);
+      gp_Trsf there;
+      there.SetTranslation(way);
+      BRepPrimAPI_MakePrism plug(BRepBuilderAPI_Transform(it.Value(), there, true).Shape(), way.Reversed());
+      tools.push_back(plug.Shape());
+      cut += std::abs(exact_volume(plug.Shape()));
+      rims.push_back({f, plug.FirstShape()});
+    }
+  if (rims.size() < open.size()) fail("failed", "the face to remove has no inside");
   BRepAlgoAPI_Cut op;
-  combine(op, tol, outer, {inner}, false);
-  const double vo = volume(outer), vi = volume(inner);
-  if (!(vi < vo) || std::abs(volume(op.Shape()) - (vo - vi)) > 1e-6 * vo)
+  combine(op, tol, outer, tools, !open.empty());
+  // One side lies wholly inside the other, and the openings between them.
+  const double whole = exact_volume(outer);
+  if (!(cut < whole) || std::abs(exact_volume(op.Shape()) - (whole - cut)) > 1e-6 * whole)
     fail("failed", "the walls of the shell run into each other");
   Built r{op.Shape(), {}};
   record_body(op, b, 0, r.h);
   for (FateS &f : r.h) {
     if (f.src != SrcFace) continue;
     const TopoDS_Shape &face = b.faces(static_cast<int>(f.a) + 1);
-    for (const auto &i : plain ? images(plain->op, face) : std::vector<TopoDS_Shape>{face})
+    for (const auto &i : plain ? images(plain->op, face) : std::vector<TopoDS_Shape>{face}) {
+      if (contains(open, i)) {
+        // Outwards the rim is the end of the prism; inwards it is what is left of the face.
+        for (const auto &x : rims)
+          if (w.outward && x.first.IsSame(i))
+            for (const auto &g : images(op, x.second)) f.modified.push_back(g);
+        if (!f.modified.empty()) f.deleted = false;
+        continue;
+      }
       for (ShapeList::Iterator it(mk.Generated(i)); it.More(); it.Next())
         if (it.Value().ShapeType() == TopAbs_FACE)
           for (const auto &g : images(op, it.Value())) f.generated.push_back(g);
+    }
   }
   return r;
 }
@@ -432,7 +496,8 @@ OpOut shell(const Tol &tol, const Body &body, rust::Slice<const uint32_t> open, 
   const bool runs_smooth = !outward && small.empty() && !w.open.empty() && open_faces_smooth(body, w);
   if (runs_smooth && !w.special.empty()) fail("refused", "Different thicknesses need sharp edges around the faces to remove");
   auto build = [&](Join how) {
-    Built r = w.open.empty()   ? closed(tol, body, w, small, how)
+    const bool two = w.open.empty() || (how == Join::Unround && !runs_smooth);
+    Built r = two              ? two_sided(tol, body, w, small, how)
               : !small.empty() ? over_fillets(tol, body, w, small, how)
               : runs_smooth    ? through_smooth_opening(tol, body, w, how)
                                : direct(tol, body, w, how);
