@@ -96,6 +96,7 @@ export class WebRenderClient {
         if (this.pickTimes.length > 500) this.pickTimes.shift();
       }
       if (m.error !== undefined) w.fail(new Error(m.error));
+      else if (m.data) w.ok(m.data);
       else w.ok(w.parse && m.json !== undefined ? JSON.parse(m.json) : m.json);
     } else if (m.t === "drawn") {
       this.drawnSeq = m.seq;
@@ -152,6 +153,8 @@ export class WebRenderClient {
         return this.ask((id) => ({ t: "box", id, json: JSON.stringify((args as { req: unknown }).req) }));
       case "view_stats":
         return this.ask((id) => ({ t: "stats", id }));
+      case "view_thumb":
+        return this.ask((id) => ({ t: "thumb", id, max: (args as { max: number }).max }));
       case "app_info":
         return this.ask((id) => ({ t: "info", id }));
       default:

@@ -375,7 +375,7 @@ export interface ModifiedDoc {
   key: string;
   /** File name as listed (`plate.ocpart`). */
   name: string;
-  kind: "part" | "assembly";
+  kind: "part" | "assembly" | "drawing";
   /** Always saved (the assembly being saved); its box cannot be cleared. */
   locked?: boolean;
 }
@@ -422,7 +422,7 @@ export function SaveModifiedDialog({ docs, mode, onSave, onDontSave, onCancel }:
                     setChecked(next);
                   }}
                 />
-                <Icon name={d.kind === "assembly" ? "assembly" : "part"} size={14} /> {d.name}
+                <Icon name={d.kind} size={14} /> {d.name}
               </label>
             ))}
           </div>

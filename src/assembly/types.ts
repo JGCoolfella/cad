@@ -155,6 +155,8 @@ export interface BuildReply {
   converged: boolean;
   newestError: Id | null;
   heals: { mate: Id; side: number; entity: MateEntity }[];
+  /** Every file it read, in sub-assemblies too (M1). */
+  files?: string[];
   timeMs: number;
 }
 

@@ -173,6 +173,109 @@ fn lightweight_open_uses_the_caches() {
     assert!(b.mates.iter().all(|m| m.status == MateStatus::Ok), "lightweight mates use their stored geometry");
 }
 
+/// A lightweight part's mates use the geometry stored with them. That is an edited part's once
+/// an edit was built (its heals are in the document), so the part as it was when the file was
+/// saved is resolved again when the edit is given up, also when it is no longer in memory (M1:
+/// closing the part's tab without saving).
+#[test]
+fn a_discarded_edit_does_not_leave_its_geometry_behind() {
+    let c = Container::from_bytes(&std::fs::read(corpus_dir().join("bracket-pins.ocasm")).unwrap()).unwrap();
+    let mut doc = load_assembly(c.document().unwrap()).unwrap().doc;
+    let saved = memory(|_, _| {});
+    let edited = memory(|n, v| {
+        if n == "plate" {
+            v["features"][1]["end1"]["depth"] = 10.into();
+        }
+    });
+    let mut a = assembler();
+    a.set_cache(Cache::read(&c));
+    let mut heights = vec![];
+    for files in [&saved, &edited, &saved] {
+        let b = a.build(&doc, Path::new("/w/asm"), files, &opts(true));
+        assert!(b.mates.iter().all(|m| m.status == MateStatus::Ok));
+        oc_asm::apply_heals(&mut doc, &b.heals);
+        oc_asm::apply_placements(&mut doc, &b);
+        heights.push(b.instances[1].transform.position[2]);
+        a.parts.clear();
+    }
+    assert!((heights[1] - heights[0] - 2.0).abs() < 1e-9 && (heights[2] - heights[0]).abs() < 1e-9, "{heights:?}");
+}
+
+/// The heights of instance `inst` as the file was saved, with an edit, and with the edit given
+/// up: the parts leave memory in between, and heals and placements go into the document.
+fn heights_after_a_discard(mut doc: AssemblyDocument, inst: &str, saved: &Memory, edited: &Memory) -> Vec<f64> {
+    let dir = Path::new("/w/asm");
+    let mut a = assembler();
+    let b = a.build(&doc, dir, saved, &opts(false));
+    assert!(b.mates.iter().all(|m| m.status == MateStatus::Ok), "{:?}", b.mates);
+    oc_asm::apply_heals(&mut doc, &b.heals);
+    oc_asm::apply_placements(&mut doc, &b);
+    let c = a.container(&doc, &b, 3.0).unwrap();
+    let mut a = assembler();
+    a.set_cache(Cache::read(&c));
+    [saved, edited, saved]
+        .iter()
+        .map(|files| {
+            let b = a.build(&doc, dir, *files, &opts(true));
+            assert!(b.mates.iter().all(|m| m.status == MateStatus::Ok), "{:?}", b.mates);
+            oc_asm::apply_heals(&mut doc, &b.heals);
+            oc_asm::apply_placements(&mut doc, &b);
+            a.parts.clear();
+            instance_of(&b, inst).transform.position[2]
+        })
+        .collect()
+}
+
+#[test]
+fn a_discarded_edit_of_a_part_in_a_sub_assembly_does_not_either() {
+    let sub = std::fs::read(corpus_dir().join("bracket-pins.ocasm")).unwrap();
+    let files = |depth: i32| {
+        let mut m = memory(|n, v| {
+            if n == "plate" {
+                v["features"][1]["end1"]["depth"] = depth.into();
+            }
+        });
+        m.0.insert(PathBuf::from("/w/asm/sub.ocasm"), sub.clone());
+        m
+    };
+    let (saved, edited) = (files(8), files(10));
+    // A pin of the top assembly stands on the plate inside the sub-assembly.
+    let mut doc = AssemblyDocument::new("top", UnitSystem::Mmgs);
+    doc.components.push_back(Component { id: Id::new("s"), kind: ComponentKind::Assembly, path: "sub.ocasm".into(), abs_path: None, config: "Default".into() });
+    doc.components.push_back(component("c", "pin.ocpart"));
+    doc.instances.push_back(instance("is", "s", "sub<1>", true, Transform::IDENTITY));
+    doc.instances.push_back(instance("ip", "c", "pin<1>", false, Transform::IDENTITY));
+    let mut a = assembler();
+    let b = a.build(&doc, Path::new("/w/asm"), &saved, &opts(false));
+    let plate = b.occurrences.iter().find(|o| o.path == [Id::new("is"), Id::new("i1")]).unwrap().part.clone();
+    let top = pick(&mut a, &plate, &Want::Plane([0.0, 0.0, 1.0], 8.0));
+    let head = pick(&mut a, &part_hash_of(&b, "c"), &Want::Plane([0.0, 0.0, -1.0], 0.0));
+    let on = MateRef { occurrence: vec![Id::new("is"), Id::new("i1")], entity: top };
+    doc.mates.push_back(mate("m1", "Coincident1", MateType::Coincident, on, mref("ip", head), Some(Align::AntiAligned)));
+    let h = heights_after_a_discard(doc, "ip", &saved, &edited);
+    assert!((h[0] - 8.0).abs() < 1e-9 && (h[1] - 10.0).abs() < 1e-9 && (h[2] - 8.0).abs() < 1e-9, "{h:?}");
+}
+
+#[test]
+fn a_discarded_edit_of_one_configuration_does_not_either() {
+    // Only the configuration the instance references is edited, not the component's own.
+    let files = |tall: f64| {
+        memory(|n, v| {
+            if n == "plate" {
+                v["version"] = 3.into();
+                v["configurations"] = serde_json::json!({ "active": "k1", "list": [
+                    { "id": "k1", "name": "Default", "values": { "f2/end1.depth": 8.0 } },
+                    { "id": "k2", "name": "Tall", "values": { "f2/end1.depth": tall } }
+                ]});
+            }
+        })
+    };
+    let (mut doc, _, _) = corpus_assembly("bracket-pins");
+    doc.instances.iter_mut().find(|i| i.id == *"i1").unwrap().config = Some("Tall".into());
+    let h = heights_after_a_discard(doc, "i2", &files(12.0), &files(14.0));
+    assert!((h[0] - 12.0).abs() < 1e-9 && (h[1] - 14.0).abs() < 1e-9 && (h[2] - 12.0).abs() < 1e-9, "{h:?}");
+}
+
 #[test]
 fn assembly_files_round_trip() {
     let bytes = std::fs::read(corpus_dir().join("bracket-pins.ocasm")).unwrap();

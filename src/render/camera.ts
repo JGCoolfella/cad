@@ -20,6 +20,16 @@ export const STANDARD_VIEWS: Record<string, { dir: [number, number, number]; up:
 
 const FAR = 1e5;
 
+/** A camera as kept with its document (M1): where it is heading, and Previous View's list. */
+export interface CameraState {
+  quat: [number, number, number, number];
+  target: [number, number, number];
+  height: number;
+  perspective: boolean;
+  name: string | null;
+  previous: { quat: [number, number, number, number]; target: [number, number, number]; height: number }[];
+}
+
 export class ViewCamera {
   ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -FAR, FAR);
   persp = new THREE.PerspectiveCamera(30, 1, 0.1, FAR * 2);
@@ -85,6 +95,25 @@ export class ViewCamera {
   pushUndo() {
     this.undoStack.push({ q: this.quat.clone(), t: this.target.clone(), h: this.height });
     if (this.undoStack.length > 50) this.undoStack.shift();
+  }
+
+  save(): CameraState {
+    return {
+      quat: this.targetQuat().toArray() as CameraState["quat"],
+      target: this.headingTarget().toArray(),
+      height: this.headingHeight(),
+      perspective: this.perspective,
+      name: this.viewName,
+      previous: this.undoStack.map((s) => ({ quat: s.q.toArray() as CameraState["quat"], target: s.t.toArray(), height: s.h })),
+    };
+  }
+
+  /** Shows a saved camera at once. */
+  restore(s: CameraState) {
+    this.undoStack = s.previous.map((x) => ({ q: new THREE.Quaternion(...x.quat), t: new THREE.Vector3(...x.target), h: x.height }));
+    this.perspective = s.perspective;
+    this.viewName = s.name;
+    this.animateTo(new THREE.Quaternion(...s.quat), new THREE.Vector3(...s.target), s.height, 0, false);
   }
 
   /** Previous View (Ctrl+Shift+Z). */

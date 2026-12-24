@@ -14,6 +14,7 @@
  * SOLIDWORKS' "Scroll selected item into view" (Options > FeatureManager, on by default).
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { newTree } from "../app/documents";
 import type { App, SelItem } from "../app/app";
 import { Icon } from "../ui/icons";
 import { renameBlur, renameKeyDown } from "../ui/renameBox";
@@ -27,10 +28,13 @@ const OVERSCAN = 12;
 /** `.tree-row`'s height (styles.css) until a row is measured. */
 const ROW_HEIGHT = 21;
 
-export function AssemblyTree({ app, onContext }: { app: App; onContext: (x: number, y: number, item: SelItem) => void }) {
+export function AssemblyTree({ app, compact, onContext }: { app: App; compact?: boolean; onContext: (x: number, y: number, item: SelItem) => void }) {
   const s = app.asm!;
-  const [matesOpen, setMatesOpen] = useState(true);
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  // Kept with the document (M1): each tab's tree is as it was left. The fly-out has its own.
+  const doc = app.tab;
+  const [own] = useState(() => newTree());
+  const tree = compact ? own : doc.tree;
+  const { matesOpen, expanded: open } = tree;
   const body = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 0 });
   const [rowHeight, setRowHeight] = useState(ROW_HEIGHT);
@@ -41,11 +45,12 @@ export function AssemblyTree({ app, onContext }: { app: App; onContext: (x: numb
     const el = body.current;
     if (!el) return;
     const measure = () => setView((v) => (v.height === el.clientHeight && v.top === el.scrollTop ? v : { top: el.scrollTop, height: el.clientHeight }));
+    el.scrollTop = tree.top;
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [tree]);
   // The real row height (the fly-out's rows are as tall as the pane's; a theme may differ).
   useLayoutEffect(() => {
     const r = body.current?.querySelector<HTMLElement>(".tree-row");
@@ -54,11 +59,10 @@ export function AssemblyTree({ app, onContext }: { app: App; onContext: (x: numb
 
   // Selection made elsewhere, or a rename started from a menu: bring the row into view.
   const target = app.renaming ?? [...app.selection].reverse().find((x): x is Extract<SelItem, { kind: "feature" }> => x.kind === "feature")?.id ?? null;
-  const shown = useRef<string | null>(null);
   useEffect(() => {
     const el = body.current;
-    if (!el || target === shown.current) return;
-    shown.current = target;
+    if (!el || target === tree.shown) return;
+    tree.shown = target;
     if (target == null || app.opt<boolean>("fm.scrollIntoView") === false) return;
     const k = rows.findIndex((r) => r.id === target);
     const to = k < 0 ? null : scrollToShow(k, el.scrollTop, el.clientHeight, rowHeight);
@@ -67,8 +71,9 @@ export function AssemblyTree({ app, onContext }: { app: App; onContext: (x: numb
 
   const { start, end } = visibleWindow(view.top, view.height, rowHeight, rows.length, OVERSCAN);
   const toggle = (r: TreeRow) => {
-    if (r.id === "$mates") setMatesOpen(!matesOpen);
-    else setOpen({ ...open, [r.id]: !open[r.id] });
+    if (r.id === "$mates") tree.matesOpen = !matesOpen;
+    else tree.expanded = { ...open, [r.id]: !open[r.id] };
+    app.changed();
   };
   const renameAct = (id: string) => ({
     commit: (name: string) => {
@@ -126,7 +131,7 @@ export function AssemblyTree({ app, onContext }: { app: App; onContext: (x: numb
   };
   return (
     <div className="tree asm-tree">
-      <div className="tree-body" ref={body} data-asm-rows={rows.length} onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
+      <div className="tree-body" ref={body} data-asm-rows={rows.length} onScroll={(e) => ((tree.top = e.currentTarget.scrollTop), setView({ top: tree.top, height: e.currentTarget.clientHeight }))}>
         <div style={{ height: start * rowHeight }} />
         {rows.slice(start, end).map(row)}
         <div style={{ height: (rows.length - end) * rowHeight }} />

@@ -45,7 +45,8 @@ engine instead (sections "Native desktop app" and "Engine on WebAssembly" below)
 | `src/core/types.ts` | Document model (features, sketches, relations, dimensions) and kernel output types. |
 | `src/core/math.ts` | 2D/3D vector helpers, standard plane frames (Front = XY, Top = XZ, Right = YZ, Y up). |
 | `src/core/units.ts` | Unit systems, formatting, expression parsing for numeric boxes. |
-| `src/app/app.ts` | Application controller: document, selection, undo/redo, rebuild orchestration, sketch session, PropertyManager state. |
+| `src/app/documents.ts` | The open documents (M1): `DocumentState`, everything of one part, assembly or drawing; `Documents`, the tabs, their order, and the one version of every modified file. |
+| `src/app/app.ts` | Application controller, over the active document: selection, undo/redo, rebuild orchestration, sketch session, PropertyManager state. |
 | `src/app/settings.ts` | System Options with SOLIDWORKS defaults, persisted in localStorage. |
 | `src/commands/commands.ts` | Command registry. Every menu item, button, shortcut and gesture runs a command from here. |
 | `src/commands/keyboard.ts` | Default keymap and key dispatch (arrows, Esc, Enter = repeat). |
@@ -503,10 +504,10 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   (`AssemblyTree.tsx`, rows laid out as data by `treeRows.ts`) and scrolls a row selected
   elsewhere into view (Options > FeatureManager > Scroll selected item into view). File > Open and Save in the native app use the native file dialog
   (`crates/oc-app/src/dialog.rs`), since assemblies refer to their parts by path.
-- **Components edited from the assembly** (G1b): Open Part / Open Assembly makes the
-  component's document the open one and keeps the assembly on `App.asmStack`; Return to
-  Assembly (Window menu) goes back. Unsaved edits travel as `AssemblySession.overrides`
-  (file → document text): every build and save sends them, and the engine reads them
+- **Components edited from the assembly** (G1b, M1): Open Part / Open Assembly opens the
+  component's document in a tab whose `parent` is the assembly's; Return to Assembly
+  activates that. Unsaved edits travel as `AssemblySession.overrides` (file → document
+  text; the open documents share one record, `Documents.memory`): every build and save sends them, and the engine reads them
   before the disk (`asm::Overlay`, a `Store`; a sub-assembly's document is put into its
   container so its caches still apply). Saving the assembly saves them first.
 - **SmartMates** (G1d, `src/assembly/smart.ts`): an Alt-drag is an ordinary drag of the
@@ -519,8 +520,9 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   shown again. Dropping commits the drag (one undo step) and opens the Mate
   PropertyManager with both references.
 - **Edit Part in context** (G1d, `src/assembly/context.ts`): the part's document becomes the
-  open one with the assembly on `App.asmStack` (the entry carries `context`: the instance,
-  its occurrence path and placement), as for Open Part. The part is edited in its own
+  active one in the assembly's tab (`DocumentState.editing`: the part and its `context`: the
+  instance, its occurrence path and placement; `App.asmStack` is derived from it and from
+  the tabs' parents). The part is edited in its own
   coordinates; the camera is re-expressed in them on entry and back on return
   (`viewHooks.transformView`), so nothing moves on screen. `NativeView` adds the other
   occurrences as bodies from `CTX_BODY` (placed by `inverse(context) ∘ occurrence`), whose
@@ -561,6 +563,50 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   regenerator keeps each configuration's last results through eviction
   (`Regenerator::pin`, called by `engine_rebuild` with the active configuration). Display
   states hold every instance's look; the active one's looks live in the instances.
+
+### Document tabs (OVERHAUL_PLAN M1; desktop app and browser)
+- **A document** is a `DocumentState` (`src/app/documents.ts`). `App`'s document fields
+  (`app.doc`, `app.asm`, `app.drw`, `app.selection`, `app.pm`, …; `DocumentFields`) are
+  accessors onto the active one: the front tab's, or the part it edits in context. A new
+  per-document field goes in `DocumentFields`; a field of the application stays in `App`.
+- **Work that outlives a switch** runs on `app.at(document)` (`app.here`: the one active
+  now), a proxy of the app whose document fields are that document's; everything else reads
+  and writes the app itself. Sessions hold it as their `app`, so an answer lands in the
+  document that asked. On a document not shown, `viewHooks.fit` waits until it is, the other
+  view hooks do nothing, and `flash` shows errors only, with the document's name.
+- **One version of a file.** `Documents.memory` is path → text of every modified part and
+  assembly; it is each assembly's and drawing's `overrides`. A document is put there when it
+  is left (`publish`), and leaves on save or discard. Each file's last change has a number
+  (`clock`, only for a text that differs); an assembly's build reply lists the files it read
+  (`files`), so a tab is out of date when one of them changed after its build, and is
+  rebuilt when shown. A document changed from elsewhere (an in-context reference) takes the
+  text as an undoable step.
+- **Giving an edit up.** A lightweight component's mates use the geometry stored in the
+  document, which an edit's heal replaced. A component once built with another part than its
+  file's cache has is therefore resolved for the rest of the session (`oc_asm::Cache::strayed`;
+  by path for one inside a sub-assembly), and a sub-assembly read from memory entirely
+  (`cache::EDITED`).
+- **Saving** takes time, and the document can be edited meanwhile: `Documents.saved(file,
+  text)` is told what was written and compares, and `afterSave` keeps such edits.
+- **Openers.** `loadDocument`, `newDocument`, `importStep`, `openAssembly(session)` and
+  `openDrawing(session)` replace the front tab's document unless given `{ tab: true }`;
+  `openPath` is what the UI uses: a file already open has its tab shown.
+- **Closing**: `Documents.unsavedIn(tabs)` is the list for Save Modified Documents;
+  `UiHooks.closeTabs` / `closeWindow` / `saveAll` are the flows (`Shell.tsx`).
+- **Engine sessions** (`oc-engine/src/engine.rs`): `asm_*` requests name a `session`
+  (`AssemblySession.engine`); the engine keeps each one's `Assembler` cache, last build and
+  record of what it sent. Parts' regeneration results are pinned under
+  `<document>/<configuration>`, and the webview's rebuild queue is per document
+  (`NativeKernelClient`). `engine_close` lets go of a closed document's.
+- **Meshes.** A frame's `retain` lists every open document's, the shown one first and then by
+  last use. All stay in main memory; on the GPU the ones not shown stay within 512 MB
+  (`BACKGROUND_GPU_BYTES`, `OC_BACKGROUND_GPU_MB`), least recently shown dropped first, and
+  are uploaded again when shown.
+- **The view** (`Viewport.show`) keeps and restores the camera and display style and takes
+  the switcher's picture of the last frame (`view_thumb`; the sheet's canvas for a drawing;
+  the three.js canvas in the fallback). The next frame waits for that picture.
+- `Documents.record()` is the open documents as plain JSON, for M2 to journal. The front
+  tab's camera is current in it only after a switch; M2 should store the live one.
 
 ### Drawings (OVERHAUL_PLAN H2; the native engine, desktop app and browser)
 - **Hidden lines** (`Kernel::hidden_lines`, `oc-kernel/src/hlr.rs`; `oc-kernel-occt/cpp/hlr.cpp`):

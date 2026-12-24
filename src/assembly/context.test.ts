@@ -59,7 +59,7 @@ describe("in-context references", () => {
   it("read -> in context and ->? out of it, on the sketch and the feature made from it", () => {
     const sketch = { id: "s1", type: "sketch", name: "Sketch1", plane: { kind: "external", sig: { surface: "PLANE", center: [0, 0, 3], normal: [0, 0, 1], area: 1 }, ext }, sketch: emptySketch() } as Feature;
     const boss = { id: "f1", type: "extrude", name: "Boss-Extrude1", sketchId: "s1" } as unknown as Feature;
-    const app = (paths: string[]) => ({ asmStack: paths.map((p) => ({ session: { path: p } })), featureById: (id: string) => (id === "s1" ? sketch : undefined) }) as unknown as App;
+    const app = (paths: string[]) => ({ asmStack: paths.map((p) => ({ session: { path: p } })), documents: { tabs: [] }, featureById: (id: string) => (id === "s1" ? sketch : undefined) }) as unknown as App;
     expect(externalSuffix(app(["C:/w/a.ocasm"]), sketch)).toBe("->");
     expect(externalSuffix(app(["c:/W/A.ocasm"]), boss)).toBe("->");
     expect(externalSuffix(app([]), sketch)).toBe("->?");

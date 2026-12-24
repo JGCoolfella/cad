@@ -74,6 +74,11 @@ pub enum Job {
     Measure { features: Vec<Arc<Feature>>, refs: Vec<MeasureRef>, reply: Sender<Reply> },
     Convert { features: Vec<Arc<Feature>>, frame: Frame, edges: Vec<EdgeSig>, faces: Vec<FaceSig>, reply: Sender<Reply> },
     ClearCache,
+    /// `job` for the open document `session` (M1): assemblies keep their last build, the
+    /// record of what the webview was told and their file's caches per session.
+    In { session: u32, job: Box<Job> },
+    /// The document of `session` was closed: what only it used is let go.
+    Close { session: u32 },
     AsmOpen { path: PathBuf, reply: Sender<Reply> },
     AsmBuild { doc: Box<AssemblyDocument>, path: Option<PathBuf>, lightweight: bool, quality: f64, overrides: asm::Overrides, keep: bool, base: Option<u64>, reply: Sender<BytesReply> },
     AsmDrag { instance: String, grab: P3, target: P3, lever: f64, reply: Sender<Reply> },
@@ -102,6 +107,8 @@ impl Job {
             Job::Measure { .. } => "Measure",
             Job::Convert { .. } => "Convert",
             Job::ClearCache => "ClearCache",
+            Job::In { job, .. } => job.name(),
+            Job::Close { .. } => "Close",
             Job::AsmOpen { .. } => "AsmOpen",
             Job::AsmBuild { .. } => "AsmBuild",
             Job::AsmDrag { .. } => "AsmDrag",
@@ -173,7 +180,13 @@ pub fn spawn(store: Arc<MeshStore>, on_job: fn(Option<&'static str>)) -> Sender<
 pub struct Engine {
     /// Assemblies, and the part regenerator they and part documents share (`asm.regen`).
     pub asm: Assembler<OcctKernel>,
+    /// The session jobs work on now: a job without one of its own uses the last one's (the
+    /// scripts' direct calls).
+    session: u32,
+    /// Its assembly; its file's caches are in `asm`.
     asm_state: AsmState,
+    /// The other open documents' assemblies, with their files' caches (M1).
+    others: HashMap<u32, (AsmState, oc_asm::Cache)>,
     pub store: Arc<MeshStore>,
     /// The geometry hosts' counts (G3b), reported with every assembly build.
     hosts: Option<Arc<oc_host::HostStats>>,
@@ -194,7 +207,44 @@ const TOOL_PREVIEWS: [&str; 9] = ["extrude", "revolve", "sweep", "loft", "hole",
 impl Engine {
     /// An engine on `asm` (its kernel, regenerator and part runner), handing meshes to `store`.
     pub fn new(asm: Assembler<OcctKernel>, store: Arc<MeshStore>, hosts: Option<Arc<oc_host::HostStats>>) -> Engine {
-        Engine { asm, asm_state: AsmState::default(), store, hosts, deferred: false }
+        let mut asm = asm;
+        // Every open document pins its results (M1), each of its configurations too.
+        asm.regen.pinned_limit = asm.regen.pinned_limit.max(48);
+        Engine { asm, session: 0, asm_state: AsmState::default(), others: HashMap::new(), store, hosts, deferred: false }
+    }
+
+    /// Makes `session` the one jobs work on.
+    fn enter(&mut self, session: u32) {
+        if session == self.session {
+            return;
+        }
+        let (mut state, mut cache) = self.others.remove(&session).unwrap_or_default();
+        std::mem::swap(&mut self.asm_state, &mut state);
+        self.asm.swap_cache(&mut cache);
+        self.others.insert(std::mem::replace(&mut self.session, session), (state, cache));
+    }
+
+    /// Forgets `session`: its assembly, its pinned results, and the assembly parts no other
+    /// open assembly draws.
+    fn close(&mut self, session: u32) {
+        if session == self.session {
+            self.asm_state = AsmState::default();
+            self.asm.set_cache(oc_asm::Cache::default());
+        } else {
+            self.others.remove(&session);
+        }
+        self.asm.regen.unpin(&format!("{session}/"));
+        let mut used = std::collections::HashSet::new();
+        for b in self.others.values().map(|o| &o.0).chain([&self.asm_state]).filter_map(|s| s.built.as_ref()) {
+            used.extend(b.components.iter().filter_map(|c| c.part.clone()));
+            used.extend(b.occurrences.iter().map(|o| o.part.clone()));
+        }
+        self.asm.parts.retain(|h, _| used.contains(h));
+    }
+
+    /// Open sessions with an assembly built (tests).
+    pub fn sessions(&self) -> usize {
+        self.others.values().map(|o| &o.0).chain([&self.asm_state]).filter(|s| s.built.is_some()).count()
     }
 
     /// Whether the last job was deferred: its parts are wanted by [`crate::hosts::Prepared`].
@@ -206,6 +256,13 @@ impl Engine {
     /// ([`crate::hosts::Deferred`]) sends none: it is run again once they are ready.
     pub fn run(&mut self, job: Job) {
         self.deferred = false;
+        let job = match job {
+            Job::In { session, job } => {
+                self.enter(session);
+                *job
+            }
+            job => job,
+        };
         // A panic in one request must not take the engine down with it.
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match job {
             Job::Rebuild { features, preview, quality, config, reply } => {
@@ -232,6 +289,8 @@ impl Engine {
                 self.asm.regen.clear_cache();
                 self.asm.parts.clear();
             }
+            Job::In { .. } => unreachable!("a session within a session"),
+            Job::Close { session } => self.close(session),
             Job::AsmOpen { path, reply } => {
                 let _ = reply.send(asm::open(&mut self.asm, &path));
             }

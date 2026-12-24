@@ -21,7 +21,7 @@ use crate::engine::{BytesReply, Engine, Frame, Job, MeasureRef, Reply};
 
 /// The commands [`request`] serves: every `engine_*`, `asm_*` and `drw_*` command of the
 /// desktop app and its text file commands.
-pub const COMMANDS: [&str; 22] = [
+pub const COMMANDS: [&str; 23] = [
     "engine_rebuild",
     "engine_export",
     "engine_export_to",
@@ -29,6 +29,7 @@ pub const COMMANDS: [&str; 22] = [
     "engine_measure",
     "engine_convert",
     "engine_clear_cache",
+    "engine_close",
     "asm_open",
     "asm_build",
     "asm_place",
@@ -210,6 +211,17 @@ struct DrwSave {
 }
 
 #[derive(Deserialize)]
+struct CloseArgs {
+    session: u32,
+}
+
+/// The document an assembly command is for (M1); none: the last command's.
+#[derive(Deserialize)]
+struct InSession {
+    session: Option<u32>,
+}
+
+#[derive(Deserialize)]
 struct WriteText {
     path: String,
     text: String,
@@ -321,6 +333,10 @@ pub fn request(e: &mut Engine, cmd: &str, a: Value) -> Result<Answer, String> {
             e.run(Job::ClearCache);
             return Ok(Answer::Json(Value::Null));
         }
+        "engine_close" => {
+            e.run(Job::Close { session: args::<CloseArgs>(cmd, a)?.session });
+            return Ok(Answer::Json(Value::Null));
+        }
         "app_read_text" => {
             let x: PathArg = args(cmd, a)?;
             return asm::read_text(std::path::Path::new(&x.path)).map(Answer::Json);
@@ -336,8 +352,12 @@ pub fn request(e: &mut Engine, cmd: &str, a: Value) -> Result<Answer, String> {
         "engine_export_to" => Some(args::<PathArg>(cmd, a.clone())?.path),
         _ => None,
     };
+    let session = if cmd.starts_with("asm_") { InSession::deserialize(&a).map_err(|e| format!("{cmd}: invalid arguments: {e}"))?.session } else { None };
     let (job, pending) = job(cmd, a)?;
-    e.run(job);
+    e.run(match session {
+        Some(session) => Job::In { session, job: Box::new(job) },
+        None => job,
+    });
     let answer = match pending {
         Pending::Json(rx) => rx.try_recv().map(|r| r.map(Answer::Json)),
         Pending::Bytes(rx) => rx.try_recv().map(|r| r.map(Answer::Bytes)),

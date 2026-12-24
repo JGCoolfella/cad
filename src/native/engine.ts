@@ -10,6 +10,18 @@ import type { KernelApi } from "../kernel/client";
 import type { MassOptions, PartMassReply } from "../app/massProps";
 import { invoke } from "./tauri";
 
+/** One document's rebuilds: while one runs, only the newest request after it is kept. */
+interface Queue {
+  busy: boolean;
+  queued: { ask: Ask; waiters: Pending[] } | null;
+}
+interface Ask {
+  features: Feature[];
+  preview?: Feature;
+  quality: number;
+  config: string;
+}
+
 type Pending = { resolve: (v: RebuildResult) => void; reject: (e: Error) => void };
 
 /** Replaces `{ $b, n, t }` array references in the header by views on the reply. */
@@ -46,40 +58,66 @@ export class NativeKernelClient implements KernelApi {
   config: string | null = null;
   /** Newest mesh handle received (the viewport frees older ones the app no longer holds). */
   seen = 0;
-  private busy = false;
-  private queued: { features: Feature[]; preview?: Feature; waiters: Pending[] } | null = null;
+  private newest = 0;
+  /** Rebuilds asked for and not answered. */
+  private asked = 0;
+  /** By document (M1): one document's newest request must not answer another's. */
+  private queues = new Map<number, Queue>();
 
   init() {
     return Promise.resolve(null);
   }
 
   /** Rebuild; while one runs only the newest request is kept (as `KernelClient`). */
-  rebuild(features: Feature[], preview?: Feature): Promise<RebuildResult> {
+  rebuild(features: Feature[], preview?: Feature, document = 0): Promise<RebuildResult> {
     return new Promise((resolve, reject) => {
       const w = { resolve, reject };
-      if (this.busy) {
-        if (this.queued) Object.assign(this.queued, { features, preview }).waiters.push(w);
-        else this.queued = { features, preview, waiters: [w] };
+      // The engine keeps the results per document and configuration (`Regenerator::pin`).
+      const ask = { features, preview, quality: this.quality, config: `${document}/${this.config ?? ""}` };
+      let q = this.queues.get(document);
+      if (!q) this.queues.set(document, (q = { busy: false, queued: null }));
+      if (q.busy) {
+        if (q.queued) (q.queued.ask = ask), q.queued.waiters.push(w);
+        else q.queued = { ask, waiters: [w] };
         return;
       }
-      this.run(features, preview, [w]);
+      void this.run(document, q, ask, [w]);
     });
   }
 
-  private async run(features: Feature[], preview: Feature | undefined, waiters: Pending[]) {
-    this.busy = true;
+  /**
+   * A request that makes meshes is on its way (a rebuild, an assembly's build): meshes older
+   * than `seen` that no document holds are dropped, so it stays until none is, or another
+   * document's newer answer would drop this one's. Call the result when it is answered.
+   */
+  asking(): () => void {
+    this.asked++;
+    let answered = false;
+    return () => {
+      if (answered) return;
+      answered = true;
+      if (--this.asked === 0) this.seen = this.newest;
+    };
+  }
+
+  private async run(document: number, queue: Queue, ask: Ask, waiters: Pending[]) {
+    queue.busy = true;
+    const answer = this.asking();
     try {
-      const buf = await invoke<ArrayBuffer>("engine_rebuild", { features, preview: preview ?? null, quality: this.quality, config: this.config });
+      const buf = await invoke<ArrayBuffer>("engine_rebuild", { features: ask.features, preview: ask.preview ?? null, quality: ask.quality, config: ask.config });
       const r = decodeRebuild(buf);
-      for (const m of [r.mesh, r.toolMesh]) if (m?.handle) this.seen = Math.max(this.seen, m.handle);
+      for (const m of [r.mesh, r.toolMesh]) if (m?.handle) this.newest = Math.max(this.newest, m.handle);
+      answer();
       waiters.forEach((w) => w.resolve(r));
     } catch (e) {
       waiters.forEach((w) => w.reject(e instanceof Error ? e : new Error(String(e))));
     } finally {
-      this.busy = false;
-      const q = this.queued;
-      this.queued = null;
-      if (q) this.run(q.features, q.preview, q.waiters);
+      answer();
+      queue.busy = false;
+      const q = queue.queued;
+      queue.queued = null;
+      if (q) void this.run(document, queue, q.ask, q.waiters);
+      else this.queues.delete(document);
     }
   }
 
@@ -93,6 +131,11 @@ export class NativeKernelClient implements KernelApi {
 
   measure(features: Feature[], refs: MeasureRef[]) {
     return invoke<MeasureResult | null>("engine_measure", { features, refs });
+  }
+
+  /** The document (or assembly session) was closed: the engine lets go of what only it used. */
+  close(session: number) {
+    return invoke<null>("engine_close", { session });
   }
 
   clearCache() {

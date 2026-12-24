@@ -2,11 +2,12 @@
  * Command registry. Every toolbar button, menu item, shortcut and gesture maps to a
  * command id here, so behaviour is defined once.
  */
+import type { DocumentState } from "../app/documents";
 import type { App } from "../app/app";
 import type { Viewport } from "../render/viewport";
 import type { SketchTool } from "../sketch/editor";
 import type { RelationType } from "../core/types";
-import { assembliesAvailable, assembliesNote, isNative } from "../native/tauri";
+import { assembliesAvailable, assembliesNote, invoke, isNative, isTauri } from "../native/tauri";
 
 export interface Command {
   id: string;
@@ -15,6 +16,8 @@ export interface Command {
   /** Tooltip text (SOLIDWORKS-style: what it does). */
   tip?: string;
   shortcut?: string;
+  /** Other keys that run it. */
+  keys?: string[];
   run: (ctx: Ctx) => void;
   enabled?: (ctx: Ctx) => boolean;
   checked?: (ctx: Ctx) => boolean;
@@ -31,6 +34,14 @@ export interface Ctx {
 export interface UiHooks {
   /** Runs `then` at once, or after "Save changes to <part>?" if the part has unsaved changes. */
   whenSaved: (then: () => void) => void;
+  /** Closes tabs, after Save Modified Documents if that would lose changes (M1). */
+  closeTabs: (tabs: DocumentState[]) => void;
+  /** Runs `close` after Save Modified Documents for every open document. */
+  closeWindow: (close: () => void) => void;
+  /** Saves every modified document. Resolves false when one was not saved. */
+  saveAll: () => Promise<boolean>;
+  /** Saves one open document. */
+  saveTab: (d: DocumentState) => Promise<boolean>;
   newFile: () => void;
   /** File > New > Assembly (native app). */
   newAssembly: () => void;
@@ -57,6 +68,15 @@ export interface UiHooks {
   /** Component Properties of an assembly component (G1c). */
   showComponentProps: (instance: string) => void;
 }
+
+/** The tab a Window command acts on: the one whose menu is open, else the one shown. */
+const tabOf = (c: Ctx) => c.app.menuTab ?? c.app.documents.front;
+const tabs = (c: Ctx) => c.app.documents.multiple;
+/** A key a browser tab keeps for itself (Ctrl+Tab, Ctrl+W): its menus show the other one. */
+const tabKey = (desktop: string, browser: string) => (isTauri() ? desktop : browser);
+/** Options > General > Document tabs: which of Alt and Ctrl + number goes to a tab; the other
+ * is for the standard views. */
+export const numberKey = (app: App, n: number, what: "tab" | "view") => `${(app.opt<string>("tabs.numberKeys") === "ctrl") === (what === "tab") ? "Ctrl" : "Alt"}+${n}`;
 
 const inSketch = (c: Ctx) => !!c.app.sketch;
 /** Features (or components and mates) the Edit > Suppress commands act on, with their state. */
@@ -272,6 +292,44 @@ export const COMMANDS: Command[] = [
   { id: "file.open", label: "Open...", icon: "open", shortcut: "Ctrl+O", run: (c) => c.ui.openFile() },
   { id: "file.save", label: "Save", icon: "save", shortcut: "Ctrl+S", run: (c) => c.ui.saveFile(false) },
   { id: "file.saveAs", label: "Save As...", run: (c) => c.ui.saveFile(true) },
+  { id: "file.saveAll", label: "Save All", icon: "save", tip: "Saves every open document with unsaved changes.", run: (c) => void c.ui.saveAll(), enabled: (c) => c.app.documents.modified },
+  { id: "file.close", label: "Close", run: (c) => c.ui.closeTabs([c.app.documents.front]), enabled: tabs },
+  // ------------------------------------------------------------ window (document tabs, M1)
+  { id: "window.save", label: "Save", icon: "save", run: (c) => void c.ui.saveTab(tabOf(c)), enabled: (c) => tabOf(c).dirty || !tabOf(c).path },
+  { id: "window.close", label: "Close", get shortcut() { return tabKey("Ctrl+W", "Alt+W"); }, keys: ["Ctrl+W", "Ctrl+F4", "Alt+W"], tip: "Closes the document's tab.", run: (c) => c.ui.closeTabs([tabOf(c)]), enabled: tabs },
+  { id: "window.closeOthers", label: "Close Others", run: (c) => c.ui.closeTabs(c.app.documents.tabs.filter((t) => t !== tabOf(c))), enabled: (c) => tabs(c) && c.app.documents.tabs.length > 1 },
+  { id: "window.closeAll", label: "Close All", tip: "Closes every open document.", run: (c) => c.ui.closeTabs([...c.app.documents.tabs]), enabled: tabs },
+  {
+    id: "window.copyPath",
+    label: "Copy Path",
+    run: (c) => {
+      const p = tabOf(c).path;
+      if (p) void navigator.clipboard.writeText(isTauri() ? p.replace(/\//g, "\\") : p).catch(() => c.app.flash("The clipboard is not available.", "error"));
+    },
+    enabled: (c) => !!tabOf(c).path,
+  },
+  {
+    id: "window.showInFolder",
+    label: "Show in Folder",
+    icon: "open",
+    get tip() {
+      return isTauri() ? "Shows the document's file in its folder." : "Shows the document's file in its folder (the desktop app).";
+    },
+    run: (c) => void invoke("app_show_in_folder", { path: tabOf(c).path }).catch((e) => c.app.flash(String(e), "error")),
+    enabled: (c) => isTauri() && !!tabOf(c).path,
+  },
+  { id: "window.switcher", label: "Switch Document...", get shortcut() { return tabKey("Ctrl+Tab", "Ctrl+`"); }, keys: ["Ctrl+Tab", "Ctrl+`"], tip: "Goes through the open documents, most recently used first, while Ctrl is held.", run: (c) => c.app.stepSwitcher(1), enabled: (c) => c.app.documents.tabs.length > 1 },
+  { id: "window.switcherBack", label: "Switch Document Back", get shortcut() { return tabKey("Ctrl+Shift+Tab", "Ctrl+Shift+`"); }, keys: ["Ctrl+Shift+Tab", "Ctrl+Shift+`"], run: (c) => c.app.stepSwitcher(-1), enabled: (c) => c.app.documents.tabs.length > 1 },
+  { id: "window.next", label: "Next Document", shortcut: "Ctrl+F6", run: (c) => c.app.stepTab(1), enabled: (c) => c.app.documents.tabs.length > 1 },
+  { id: "window.previous", label: "Previous Document", shortcut: "Ctrl+Shift+F6", run: (c) => c.app.stepTab(-1), enabled: (c) => c.app.documents.tabs.length > 1 },
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(
+    (n): Command => ({
+      id: `window.tab${n}`,
+      label: `Document ${n}`,
+      run: (c) => c.app.showDocument(c.app.documents.tabs[n - 1]),
+      enabled: (c) => c.app.documents.tabs.length >= n,
+    }),
+  ),
   { id: "file.exportStep", label: "Export STEP (*.step)", run: (c) => c.ui.exportFile("step"), enabled: (c) => !c.app.asm && !c.app.drw },
   { id: "file.exportStl", label: "Export STL (*.stl)", run: (c) => c.ui.exportFile("stl"), enabled: (c) => !c.app.asm && !c.app.drw },
   todo("file.print", "Print...", "print"),
@@ -724,8 +782,8 @@ export const COMMANDS: Command[] = [
   { id: "asm.editPart", label: "Edit Part", icon: "editSketch", tip: "Edits the selected part in the context of the assembly; the other components can be referenced.", run: (c) => { const id = selPart(c); if (id) void c.app.editInContext(id); }, enabled: (c) => inAsm(c) && !!selPart(c) },
   { id: "asm.editComponent", label: "Edit Component", icon: "editSketch", tip: "Toggles between editing the selected part in the assembly and editing the assembly.", run: (c) => { if (editingInContext(c)) c.app.returnToAssembly(); else { const id = selPart(c); if (id) void c.app.editInContext(id); } }, enabled: (c) => (editingInContext(c) && !c.app.sketch && !c.app.pm) || (inAsm(c) && !!selPart(c)), checked: (c) => editingInContext(c) },
   { id: "asm.transparency", label: "Change Transparency", icon: "appearance", tip: "Makes the selected components transparent, or opaque again.", run: (c) => c.app.asm?.toggleTransparency(selInstances(c)), enabled: (c) => inAsm(c) && selInstances(c).length > 0 },
-  { id: "asm.openPart", label: "Open Part", icon: "open", tip: "Opens the selected component's part or sub-assembly; Return to Assembly comes back.", run: (c) => { const id = selInstance(c); if (id) void c.app.openComponent(id); }, enabled: (c) => inAsm(c) && !!selInstance(c) },
-  { id: "asm.returnToAssembly", label: "Return to Assembly", icon: "assembly", tip: "Goes back to the assembly the open component was opened from, with its edits.", run: (c) => c.app.returnToAssembly(), enabled: (c) => assembliesAvailable() && c.app.asmStack.length > 0 && !c.app.sketch && !c.app.pm && !c.app.asm?.inPM },
+  { id: "asm.openPart", label: "Open Part", icon: "open", tip: "Opens the selected component's part or sub-assembly in a tab; Return to Assembly comes back.", run: (c) => { const id = selInstance(c); if (id) void c.app.openComponent(id); }, enabled: (c) => inAsm(c) && !!selInstance(c) },
+  { id: "asm.returnToAssembly", label: "Return to Assembly", icon: "assembly", tip: "Goes back to the assembly the open component was opened from, with its edits.", run: (c) => c.app.returnToAssembly(), enabled: (c) => assembliesAvailable() && c.app.asmStack.length > 0 && (!editingInContext(c) || (!c.app.sketch && !c.app.pm)) },
   todo("asm.newPart", "New Part", "part"),
   { id: "asm.smartMates", label: "SmartMates", icon: "mate", tip: "Mates components by dragging one onto another (Alt-drag), or from Move Component: double-click an entity, then click the one to mate it with.", run: (c) => { const s = c.app.asm; if (!s) return; if (!s.movePM) s.openMove(false); s.movePM!.smartMates = !s.movePM!.smartMates; if (!s.movePM!.smartMates) s.smart?.cancel(); c.app.changed(); }, enabled: inAsm, checked: (c) => !!c.app.asm?.movePM?.smartMates },
   // ------------------------------------------------------------ evaluate / tools

@@ -2,11 +2,13 @@
  * Global keyboard handling with SOLIDWORKS default shortcuts.
  * Shortcuts are customisable later via the same table.
  */
-import { CMD, runCommand, type Ctx } from "./commands";
+import { CMD, numberKey, runCommand, type Ctx } from "./commands";
+import { isTauri } from "../native/tauri";
 
 /** Map of normalised key chord → command id. */
 export const DEFAULT_KEYMAP: Record<string, string> = {};
 for (const c of Object.values(CMD)) {
+  if (c.id.startsWith("window.")) continue; // {@link handleTabKey}
   if (c.shortcut) DEFAULT_KEYMAP[normalise(c.shortcut)] = c.id;
 }
 
@@ -26,6 +28,37 @@ export function chordOf(e: KeyboardEvent) {
   if (k === "spacebar") k = " ";
   if (/^digit\d$/i.test(e.code)) k = e.code.slice(5);
   return [...mods, k].join("+");
+}
+
+/** Keys of the document tabs (M1), by command. */
+const TAB_KEYMAP: Record<string, string> = {};
+for (const c of Object.values(CMD)) {
+  if (!c.id.startsWith("window.")) continue;
+  for (const k of c.keys ?? (c.shortcut ? [c.shortcut] : [])) TAB_KEYMAP[normalise(k)] = c.id;
+}
+
+/** The document tabs' keys: they work wherever the focus is, also in a PropertyManager's box. */
+export function handleTabKey(e: KeyboardEvent, ctx: Ctx): boolean {
+  const { app } = ctx;
+  if (!app.documents.multiple) return false;
+  if (app.switcher && !["Control", "Shift", "Tab"].includes(e.key) && e.code !== "Backquote") {
+    if (e.key === "Escape") app.closeSwitcher(false);
+    else if (e.key === "Enter") app.closeSwitcher();
+    else if (e.key === "ArrowRight" || e.key === "ArrowDown") app.stepSwitcher(1);
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") app.stepSwitcher(-1);
+    return true;
+  }
+  const chord = e.code === "Backquote" ? chordOf(e).replace(/[^+]+$/, "`") : chordOf(e);
+  const n = /^(?:ctrl|alt)\+([1-9])$/.exec(chord)?.[1];
+  if (n && chord === normalise(numberKey(app, Number(n), "tab"))) {
+    runCommand(`window.tab${n}`, ctx);
+    return true;
+  }
+  const id = TAB_KEYMAP[chord];
+  // The browser's stand-ins stay free in the desktop app.
+  if (!id || (isTauri() && chord === "alt+w")) return false;
+  runCommand(id, ctx);
+  return true;
 }
 
 export function handleKey(e: KeyboardEvent, ctx: Ctx): boolean {
@@ -111,7 +144,8 @@ export function handleKey(e: KeyboardEvent, ctx: Ctx): boolean {
     runCommand(app.lastCommand, ctx);
     return true;
   }
-  const id = DEFAULT_KEYMAP[chordOf(e)];
+  // Alt+1 to 8 are the standard views when Ctrl+number goes to the tabs.
+  const id = DEFAULT_KEYMAP[ctx.app.opt<string>("tabs.numberKeys") === "ctrl" ? chordOf(e).replace(/^alt\+(?=\d$)/, "ctrl+") : chordOf(e)];
   if (id) {
     runCommand(id, ctx);
     return true;

@@ -64,6 +64,49 @@ pub struct FrameStats {
     /// In the browser, until the counts are back (the frame is presented meanwhile).
     #[serde(rename = "renderMs")]
     pub render_ms: f64,
+    /// Meshes on the GPU for documents not shown (M1), in bytes, and the GPU's mesh buffers.
+    #[serde(rename = "backgroundBytes")]
+    pub background_bytes: u64,
+    #[serde(rename = "poolBytes")]
+    pub pool_bytes: u64,
+}
+
+/// The most the meshes of documents in background tabs may take on the GPU (M1): the least
+/// recently shown beyond it are dropped, and uploaded again from [`Meshes`] when shown.
+/// `OC_BACKGROUND_GPU_MB` overrides it on the desktop.
+pub const BACKGROUND_GPU_BYTES: u64 = 512 << 20;
+
+fn background_budget() -> u64 {
+    std::env::var("OC_BACKGROUND_GPU_MB").ok().and_then(|v| v.parse::<u64>().ok()).map_or(BACKGROUND_GPU_BYTES, |mb| mb << 20)
+}
+
+/// A mesh's size on the GPU.
+fn mesh_bytes(m: &RenderMesh) -> u64 {
+    m.lods.iter().map(|l| (l.vertices.len() + l.indices.len() + l.segments.len()) as u64).sum()
+}
+
+/// Which background meshes to take off the GPU: `items` are (handle, mesh identity, bytes,
+/// when it was last shown); handles of one mesh count once and go together, the least
+/// recently shown first, until the rest fits in `budget`. Also the bytes left.
+fn over_budget(items: &[(u32, usize, u64, u64)], budget: u64) -> (Vec<u32>, u64) {
+    let mut by_mesh: HashMap<usize, (u64, u64, Vec<u32>)> = HashMap::new();
+    for (h, id, bytes, at) in items {
+        let e = by_mesh.entry(*id).or_insert((*at, *bytes, vec![]));
+        e.0 = e.0.max(*at);
+        e.2.push(*h);
+    }
+    let mut total: u64 = by_mesh.values().map(|e| e.1).sum();
+    let mut order: Vec<_> = by_mesh.into_values().collect();
+    order.sort_by(|a, b| (a.0, &a.2).cmp(&(b.0, &b.2)));
+    let mut out = vec![];
+    for (_, bytes, handles) in order {
+        if total <= budget {
+            break;
+        }
+        total -= bytes;
+        out.extend(handles);
+    }
+    (out, total)
 }
 
 /// Display meshes by the handle the engine gave them (the engine adds, the view drops the
@@ -113,6 +156,13 @@ pub struct View {
     format: wgpu::TextureFormat,
     hooks: Hooks,
     uploaded: HashMap<u32, MeshId>,
+    /// When each uploaded mesh was last part of the document shown (M1), by `shows`.
+    shown: HashMap<u32, u64>,
+    shows: u64,
+    /// The handles held and uploaded when the background's budget was last looked at.
+    held: (Vec<u32>, usize),
+    background: u64,
+    budget: u64,
     labels: HashMap<u32, LabelId>,
     target: Option<(wgpu::Texture, wgpu::TextureView, (u32, u32))>,
     last: Option<(Box<SceneDto>, CameraDto, Rect)>,
@@ -143,6 +193,11 @@ impl View {
             format,
             hooks,
             uploaded: HashMap::new(),
+            shown: HashMap::new(),
+            shows: 0,
+            held: (vec![], 0),
+            background: 0,
+            budget: background_budget(),
             labels: HashMap::new(),
             target: None,
             last: None,
@@ -264,9 +319,7 @@ impl View {
         let keep = |h: &u32| *h > scene.seen || scene.retain.contains(h);
         let gone: Vec<u32> = self.uploaded.keys().copied().filter(|h| !keep(h)).collect();
         for h in gone {
-            if let Some(id) = self.uploaded.remove(&h) {
-                self.renderer.remove_mesh(id);
-            }
+            self.unload(h);
         }
         let mut store = meshes.lock().expect("mesh store");
         store.retain(|h, _| keep(h));
@@ -278,6 +331,37 @@ impl View {
                 }
             }
         }
+        if self.held.0 != scene.retain || self.held.1 != self.uploaded.len() {
+            self.keep_background(scene, &store);
+            self.held = (scene.retain.clone(), self.uploaded.len());
+        }
+    }
+
+    fn unload(&mut self, h: u32) {
+        self.shown.remove(&h);
+        if let Some(id) = self.uploaded.remove(&h) {
+            self.renderer.remove_mesh(id);
+        }
+    }
+
+    /// Meshes not in the document shown (the other tabs', M1) stay on the GPU within the
+    /// budget, so switching back draws at once; the rest is uploaded again when shown.
+    fn keep_background(&mut self, scene: &SceneDto, store: &HashMap<u32, Arc<RenderMesh>>) {
+        self.shows += 1;
+        for b in scene.bodies() {
+            if self.uploaded.contains_key(&b.mesh) {
+                self.shown.insert(b.mesh, self.shows);
+            }
+        }
+        let at = |h: &u32| self.shown.get(h).copied().unwrap_or(0);
+        let ptr = |h: &u32| store.get(h).map(|m| (Arc::as_ptr(m) as usize, mesh_bytes(m)));
+        let drawn: std::collections::HashSet<usize> = self.uploaded.keys().filter(|h| at(h) == self.shows).filter_map(|h| ptr(h).map(|p| p.0)).collect();
+        let items: Vec<_> = self.uploaded.keys().filter_map(|h| ptr(h).filter(|p| !drawn.contains(&p.0)).map(|(id, bytes)| (*h, id, bytes, at(h)))).collect();
+        let (gone, left) = over_budget(&items, self.budget);
+        for h in gone {
+            self.unload(h);
+        }
+        self.background = left;
     }
 
     /// Uploads the newest frame's meshes and converts its scene (for drawing and picks).
@@ -323,11 +407,11 @@ impl View {
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let st = self.renderer.draw_stats();
-                self.stats = Some(FrameStats { seq, moving, lod, levels: st.opaque_levels, instances: st.instances, render_ms: self.started.elapsed().as_secs_f64() * 1e3 });
+                self.stats = Some(FrameStats { seq, moving, lod, levels: st.opaque_levels, instances: st.instances, render_ms: self.started.elapsed().as_secs_f64() * 1e3, background_bytes: self.background, pool_bytes: self.renderer.pool_bytes() });
             }
             #[cfg(target_arch = "wasm32")]
             {
-                let st = FrameStats { seq, moving, lod, levels: vec![], instances: 0, render_ms: 0.0 };
+                let st = FrameStats { seq, moving, lod, levels: vec![], instances: 0, render_ms: 0.0, background_bytes: self.background, pool_bytes: self.renderer.pool_bytes() };
                 self.stats_pending = Some((self.renderer.draw_stats_async(), st, self.started));
             }
         }
@@ -337,6 +421,13 @@ impl View {
     /// The target the last frame was drawn into, and its size in physical pixels.
     pub fn target(&self) -> Option<(&wgpu::Texture, (u32, u32))> {
         self.target.as_ref().map(|(t, _, size)| (t, *size))
+    }
+
+    /// The last image drawn, reduced to at most `max` pixels on its longer side (a tab's
+    /// picture in the document switcher, M1).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn thumbnail(&self, max: u32) -> Option<Rgba> {
+        self.capture().map(|c| reduce(&c, max))
     }
 
     /// The last viewport image drawn (waits for the GPU: not in the browser, whose checks
@@ -374,5 +465,50 @@ impl View {
         drop(mapped);
         buf.unmap();
         Some(Rgba { width: *w, height: *h, data })
+    }
+}
+
+/// `c` with its longer side at most `max` pixels: each pixel the mean of those it covers.
+pub fn reduce(c: &Rgba, max: u32) -> Rgba {
+    let k = c.width.max(c.height).div_ceil(max.max(1)).max(1);
+    let (w, h) = ((c.width / k).max(1), (c.height / k).max(1));
+    let mut data = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let mut sum = [0u32; 4];
+            let mut n = 0;
+            for v in y * k..((y + 1) * k).min(c.height) {
+                for u in x * k..((x + 1) * k).min(c.width) {
+                    let i = ((v * c.width + u) * 4) as usize;
+                    sum.iter_mut().zip(&c.data[i..i + 4]).for_each(|(s, p)| *s += *p as u32);
+                    n += 1;
+                }
+            }
+            data.extend(sum.map(|s| (s / n.max(1)) as u8));
+        }
+    }
+    Rgba { width: w, height: h, data }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn background_meshes_go_least_recently_shown_first() {
+        // Two handles of one mesh count once, by the later time either was shown.
+        let items = [(1, 10, 100, 1), (2, 10, 100, 5), (3, 11, 100, 2), (4, 12, 100, 3)];
+        assert_eq!(over_budget(&items, 300), (vec![], 300));
+        assert_eq!(over_budget(&items, 200), (vec![3], 200));
+        assert_eq!(over_budget(&items, 100), (vec![3, 4], 100));
+        assert_eq!(over_budget(&items, 0).1, 0);
+    }
+
+    #[test]
+    fn reduced_image() {
+        let c = Rgba { width: 4, height: 2, data: [[0, 0, 0, 255], [100, 0, 0, 255], [10, 10, 10, 255], [10, 10, 10, 255]].concat().repeat(2) };
+        let r = reduce(&c, 2);
+        assert_eq!((r.width, r.height, r.data), (2, 1, vec![50, 0, 0, 255, 10, 10, 10, 255]));
+        assert_eq!(reduce(&c, 100).width, 4);
     }
 }

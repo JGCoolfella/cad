@@ -24,6 +24,7 @@
  * Picks are answered with the scene of the frame drawn, so they find the level on screen.
  */
 import type { App, SelItem } from "../app/app";
+import type { DocumentState } from "../app/documents";
 import type { Frame, Vec3 } from "../core/types";
 import type { ViewCamera } from "../render/camera";
 import { inContext } from "../assembly/context";
@@ -383,11 +384,7 @@ export class NativeView {
       bodies.push({ id: 1, mesh: tool.handle, role: cut ? "previewCut" : "preview", color: "#ffff80" });
     }
     this.lastBodies = bodies;
-    const retain = [app.result?.mesh, app.result?.toolMesh, app.previewResult?.mesh, app.previewResult?.toolMesh]
-      .map((m) => m?.handle)
-      .filter((h): h is number => !!h)
-      .concat(asm?.handles() ?? [])
-      .concat(ctx?.session.handles() ?? []);
+    const retain = this.retained();
     // Level of detail while the view moves (G2b): assemblies, parts edited in context and
     // multibody parts, as SOLIDWORKS.
     const camera = NativeView.camera(opts.cam);
@@ -447,6 +444,54 @@ export class NativeView {
     this.post({ scene: { ...scene, bodies: same ? null : bodies }, camera, rect: NativeView.rect(opts.host) });
   }
 
+  /**
+   * The meshes the open documents need (M1): the one shown first, then the others, most
+   * recently shown first; the renderer keeps those in main memory, and on the GPU within a
+   * budget.
+   */
+  private retained(): number[] {
+    const docs = this.app.documents;
+    const out = new Set<number>();
+    const add = (d: DocumentState) => {
+      for (const m of [d.result?.mesh, d.result?.toolMesh, d.previewResult?.mesh, d.previewResult?.toolMesh]) if (m?.handle) out.add(m.handle);
+      for (const h of d.asm?.handles() ?? []) out.add(h);
+      if (d.editing) add(d.editing.part);
+    };
+    for (const d of docs.recent) add(d);
+    for (const d of docs.untabbed) add(d);
+    return [...out];
+  }
+
+  /** The last frame drawn, reduced to `max` pixels, as a data URL; the frames asked for after
+   * this wait until it is taken. */
+  async picture(max: number): Promise<string | null> {
+    const held = !this.inFlight;
+    if (held) this.inFlight = true;
+    try {
+      const buf = await invoke<ArrayBuffer>("view_thumb", { max });
+      if (!buf || buf.byteLength < 8) return null;
+      const [w, h] = new Uint32Array(buf.slice(0, 8));
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      c.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(buf, 8, w * h * 4), w, h), 0, 0);
+      return c.toDataURL("image/png");
+    } catch (e) {
+      console.error("view_thumb", e);
+      return null;
+    } finally {
+      if (held) this.sentFrame();
+    }
+  }
+
+  /** The frame on its way was taken: the newest one waiting goes next. */
+  private sentFrame() {
+    this.inFlight = false;
+    const q = this.queued;
+    this.queued = null;
+    if (q) this.post(q);
+  }
+
   /** Draws again once a camera change with no end event (a wheel step) has settled. */
   private settleLater(now: number) {
     const ms = this.motion.settleIn(now);
@@ -467,12 +512,7 @@ export class NativeView {
     this.inFlight = true;
     invoke("view_frame", frame)
       .catch((e) => console.error("view_frame", e))
-      .finally(() => {
-        this.inFlight = false;
-        const q = this.queued;
-        this.queued = null;
-        if (q) this.post(q);
-      });
+      .finally(() => this.sentFrame());
   }
 }
 

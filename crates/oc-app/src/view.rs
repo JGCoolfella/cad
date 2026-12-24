@@ -29,6 +29,7 @@ impl ViewMsg {
             ViewMsg::Resize(..) => "Resize",
             ViewMsg::Label { .. } => "Label",
             ViewMsg::Capture(_) => "Capture",
+            ViewMsg::Thumb(..) => "Thumb",
             ViewMsg::Info(_) => "Info",
             ViewMsg::Pick(..) => "Pick",
             ViewMsg::Box(..) => "Box",
@@ -43,6 +44,8 @@ pub enum ViewMsg {
     Label { key: u32, rgba: Vec<u8>, width: u32, height: u32 },
     /// The last viewport image drawn.
     Capture(Sender<Option<Rgba>>),
+    /// The same reduced to so many pixels (a tab's picture, M1).
+    Thumb(u32, Sender<Option<Rgba>>),
     /// Adapter name and backend.
     Info(Sender<String>),
     Pick(Box<PickReq>, Sender<PickReply>),
@@ -199,6 +202,11 @@ impl State {
             ViewMsg::Capture(reply) => {
                 crate::diag::view("capture");
                 let _ = reply.send(self.view.capture());
+                false
+            }
+            ViewMsg::Thumb(max, reply) => {
+                crate::diag::view("thumbnail");
+                let _ = reply.send(self.view.thumbnail(max));
                 false
             }
             ViewMsg::Info(reply) => {
