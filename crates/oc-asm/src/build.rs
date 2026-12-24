@@ -441,12 +441,18 @@ impl<K: Kernel + Clone + Send> Assembler<K> {
                             out.components[ci].warning.get_or_insert(format!("{e}; the sub-assembly's active configuration is used"));
                         }
                     }
-                    let outer = std::mem::replace(&mut self.cache, (**cache).clone());
+                    // What strayed inside it is kept with the open assembly: a sub-assembly's
+                    // caches are read again for every build.
+                    let within = format!("{cid}/");
+                    let mut inner = (**cache).clone();
+                    inner.strayed = self.cache.strayed.iter().filter_map(|c| c.strip_prefix(&within)).map(str::to_string).collect();
+                    let outer = std::mem::replace(&mut self.cache, inner);
                     stack.push(key.clone());
                     let sub_dir = out.components[ci].path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf).unwrap_or_default();
                     let b = self.build_inner(&sub, &sub_dir, store, opts, stack);
                     stack.pop();
-                    self.cache = outer;
+                    let inner = std::mem::replace(&mut self.cache, outer);
+                    self.cache.strayed.extend(inner.strayed.iter().map(|c| format!("{within}{c}")));
                     Loaded::Assembly(Box::new(b))
                 }
                 Src::Cached(h) => {

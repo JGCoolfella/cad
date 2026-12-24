@@ -138,9 +138,10 @@ pub struct Cache {
     pub meshes: HashMap<String, Arc<RenderMesh>>,
     /// B-rep entries by part hash, as stored (decoded when a part is resolved).
     pub breps: HashMap<String, Arc<Vec<u8>>>,
-    /// Components built with another part than the file was saved with (M1). The document's
-    /// mates hold geometry found on that part since, so these are no longer lightweight, not
-    /// even with the part of the file again.
+    /// Components built with another part than the file was saved with (M1), those inside
+    /// sub-assemblies by their path (`sub/component`). The document's mates hold geometry
+    /// found on that part since, so these are no longer lightweight, not even with the part of
+    /// the file again.
     pub strayed: HashSet<String>,
     /// The document is not the file's ([`EDITED`]): none of its components is lightweight.
     pub edited: bool,
