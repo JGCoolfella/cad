@@ -65,6 +65,7 @@ engine instead (sections "Native desktop app" and "Engine on WebAssembly" below)
 | `src/web/*` | The browser on the native engine (W1; the web build's engine since W1f): `page.ts` starts both workers; `index.ts` is `invoke` there (`engine.worker.ts`, `host.worker.ts`); `render.ts` starts the render worker (`render.worker.ts`, `oc-web-render` on WebGPU) and answers the `view_*` commands, or reports the three.js fallback; `oracle.ts` the corpus oracle of the browser checks; `harness/` the render worker's and the engine checks' test pages. |
 | `desktop/main.cjs` | Electron shell for Windows (and macOS/Linux): GPU flags, `app://` protocol, smoke test. |
 | `crates/*` | Native engine (Rust, `docs/OVERHAUL_PLAN.md`), used by the native desktop app (`oc-app`, F2a) and the browser (`oc-web`, W1b, the web build's engine since W1f); the frozen Electron app still uses the TypeScript engine: `oc-doc` document model, `oc-sketch` solver, `oc-kernel` geometry kernel trait, `oc-kernel-occt` its OCCT 8.0.1 implementation (C++ shim in `cpp/`; needs `OCCT_DIR`), `oc-mesh` display meshes in the renderer's buffer layout, `oc-naming` persistent names of faces, edges and vertices and reference resolution, `oc-graph` feature DAG, regeneration cache and every feature type on the kernel trait, `oc-render` the wgpu viewport renderer, `oc-view` the viewport's frame logic without a window (frames, picks, meshes, shared by the app's render thread and the browser's render worker), `oc-web-render` that renderer on WebGPU in the browser (wasm-bindgen), `oc-mate` the assembly mate solver, `oc-asm` assembly building, `oc-host` geometry host processes, `oc-engine` the engine thread's jobs and replies without a shell, `oc-app` the native desktop app (Tauri) on all of them, `oc-web` the engine as an Emscripten program for the browser's workers (`src/web/`). |
+| `src/app/dressup.ts`, `src/ui/DressupPM.tsx` | Fillet, Chamfer and Shell PropertyManagers (M5): the feature holds the references, one list per selection box; the highlighted items are looked up on the model shown (by persistent name), because a preview renumbers faces and edges. |
 | `src/drawing/*` | Drawings (H2a): document types, view directions, the sheet format and title block, Standard 3 View's layout, the display list, the session (views, undo, files), the sheet canvas, the drawing's tree, the Standard 3 View PropertyManager and the Sheet Format/Size dialog. |
 | `src/assembly/*` | Assemblies in the native app (G1a–G1d): document types, the session (build, insert with a placement preview, drag, Move/Rotate Component, mates, undo, files, components edited from the assembly), SmartMates (`smart.ts`), Edit Part in context and in-context references (`context.ts`, `contextIds.ts`), the assembly FeatureManager (also the fly-out tree), the Mate PropertyManager and pop-up toolbar, the Move/Rotate Component and Interference Detection PropertyManagers. |
 
@@ -118,7 +119,9 @@ version 1 and 2 files).
   every rebuild and positions change with the model; what stays is where a face *came
   from*. A face's **name** is its set of **tags**, `"<featureId>/<role>[/<key>]"`:
   `f2/side/l3` (swept from sketch entity `l3` by feature `f2`), `f2/end/<loopKey>` (cap of
-  a profile loop), `f5/fillet/<edgeKey>` (made from an edge), `f7/i3/f4/side/l1`
+  a profile loop), `f5/fillet/<edgeKey>` (made from an edge), `f5/blend/<key>` (a face fillet
+  or Face Face chamfer, from the faces on both sides), `f5/round/<key>` (a full round, from
+  the center faces), `f7/i3/f4/side/l1`
   (instance 3 of pattern `f7`). Splitting a face keeps its tags on every piece; merging
   faces unions them. An **edge** is named by the two faces it lies between, a **vertex** by
   the faces around it. Keys are a fixed FNV-1a 64 hash of names or entity ids, never of
@@ -190,6 +193,21 @@ version 1 and 2 files).
   turns the reply into the dialog's text (units, decimals, notation) and the Override
   dialog's entries into the canonical override (`src/ui/MassPropsDialog.tsx`,
   `MassPropsOptions.tsx`).
+- **Blends and shells beyond OCCT's own (M5).** OCCT rounds and chamfers edges, and offsets a
+  solid; the rest is built from those and from booleans with exact cutters, and checked:
+  - `blend_faces` (face fillet, Face Face chamfer; `cpp/blend.cpp`): finds the narrowest chain
+    of faces between the two sets, removes it (defeaturing) so the sets meet in edges, and
+    fillets or chamfers those.
+  - `full_round` (`cpp/round.cpp`): the cylinder or torus tangent to the three sets cuts the
+    centre away (or fills up to it). `chamfer_vertex`: a half-space cut. `ChamferSize::OffsetFace`:
+    OCCT's two-distance chamfer, with the distances measured from where the offset faces meet.
+  - `shell` (`cpp/shell.cpp`): OCCT's thick solid with the Intersection join when walls differ; where
+    a wall is as thick as a fillet's radius the fillet is removed on the inside; where the
+    opening runs into fillets, a closed offset plus the opening's prism is cut out. The walls
+    are measured before the result is accepted.
+  - A request outside what these cover is `KernelError::Refused` with a sentence for the user,
+    which becomes the feature's error. `src/law.rs` gives OCCT a radius law with control points
+    that does not overshoot them.
 - `crates/oc-kernel-occt` implements it on OCCT 8.0.1 through a `cxx` bridge
   (`src/ffi.rs`) and a C++ shim (`cpp/`); OCCT is linked from the install named by
   `OCCT_DIR` (`build-occt.cmd`/`.sh`), statically for tests, shared for shipping

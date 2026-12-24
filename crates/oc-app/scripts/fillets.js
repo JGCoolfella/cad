@@ -197,7 +197,7 @@ await wait(30);
 await value("Radius", 5);
 check("variable: its radius is the edge's", JSON.stringify(a.pm.feature.variable) === '[{"start":2,"end":2,"points":[[0.5,5]]}]' && !error(), { v: a.pm.feature.variable, e: error() });
 // Eased from 2 to 5 to 2: the mean of r² is 4 + 2·2·3/2 + 9·13/35.
-await accept("variable with a control point", BLOCK - ROUND * (4 + 6 + (9 * 13) / 35) * 60, 1e-3);
+await accept("variable with a control point", BLOCK - ROUND * (4 + 6 + (9 * 13) / 35) * 60, 1.5e-4);
 await undo();
 
 // ---------------------------------------------------------------- face fillet
@@ -294,7 +294,11 @@ await type("faceFace");
 await click([10, 30, 10]); // front
 await box("set2");
 await click([60, 20, 5]); // right
-await press("[data-equal]");
+await previewed(() => {
+  const s = el('[data-choice="Chamfer Method"]');
+  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, "asymmetric");
+  s.dispatchEvent(new Event("change", { bubbles: true }));
+});
 await value("Distance 1", 3);
 await value("Distance 2", 5);
 await accept("face face chamfer", BLOCK - (15 / 2) * 40);

@@ -38,7 +38,7 @@ export function boxes(pm: DressupPM): { field: string; label: string; takes: Tak
         { field: "center", label: "Center Face Set", takes: ["face"] },
         { field: "set2", label: "Side Face Set 2", takes: ["face"] },
       ];
-    return [{ field: "items", label: "Edges and faces to fillet", takes: ["edge", "face"] }];
+    return [{ field: "items", label: "Edges and Faces", takes: ["edge", "face"] }];
   }
   if (pm.feature.chamferType === "vertex") return [{ field: "vertex", label: "Vertex to chamfer", takes: ["vertex"] }];
   if (pm.feature.chamferType === "faceFace")

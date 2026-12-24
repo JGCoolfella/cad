@@ -39,6 +39,30 @@ function TypeButtons<T extends string>({ value, options, onChange }: { value: T;
   );
 }
 
+/** A method or profile list: what is not there yet is shown greyed. */
+function Choice({ label, value, options, onChange }: { label: string; value: string; options: [string, string, boolean?][]; onChange?: (v: string) => void }) {
+  return (
+    <label className="numfield" title={label}>
+      <span className="nf-label">{label}</span>
+      <select value={value} data-choice={label} onChange={(e) => onChange?.(e.target.value)}>
+        {options.map(([id, text, todo]) => (
+          <option key={id} value={id} disabled={todo} title={todo ? "Not yet implemented" : undefined}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+const PROFILES: [string, string, boolean?][] = [["circular", "Circular"], ["conicRho", "Conic Rho", true], ["conicRadius", "Conic Radius", true], ["curvature", "Curvature Continuous", true]];
+const FilletMethod = ({ face }: { face?: boolean }) => (
+  <>
+    <Choice label="Fillet Method" value="symmetric" options={[["symmetric", "Symmetric"], ...(face ? ([["chord", "Chord Width", true]] as [string, string, boolean][]) : []), ["asymmetric", "Asymmetric", true], ...(face ? ([["hold", "Hold Line", true]] as [string, string, boolean][]) : [])]} />
+    <Choice label="Profile" value="circular" options={PROFILES} />
+  </>
+);
+
 interface Row {
   label: ReactNode;
   /** Shown at the end of the row: the row's own value. */
@@ -175,14 +199,16 @@ function FilletBody({ app, pm }: { app: App; pm: Extract<DressupPM, { kind: "fil
                 })
               }
             />{" "}
-            Multi Radius Fillet
+            Multiple radius fillet
           </label>
+          <FilletMethod />
           {multi && <div className="muted small">{own !== null ? "Radius of the selected item." : "Select an item in the list to set its radius. New items start with the radius above."}</div>}
         </Group>
       )}
       {mode === "face" && (
         <Group title="Fillet Parameters">
           <NumField label="Radius" value={f.radius} app={app} onChange={(v) => set(() => (f.radius = positive(v)))} />
+          <FilletMethod face />
         </Group>
       )}
       {mode === "variable" && <VariableRadii app={app} f={f} />}
@@ -266,7 +292,7 @@ function VariableRadii({ app, f }: { app: App; f: FilletFeature }) {
       </div>
       {current !== null && at && (
         <IntField
-          label="Number of Instances (control points)"
+          label="Number of Instances"
           min={0}
           max={20}
           value={at.points?.length ?? 0}
@@ -278,6 +304,13 @@ function VariableRadii({ app, f }: { app: App; f: FilletFeature }) {
           }}
         />
       )}
+      <FilletMethod />
+      <label className="chk disabled" title="Not yet implemented">
+        <input type="radio" checked disabled readOnly /> Smooth transition
+      </label>
+      <label className="chk disabled" title="Not yet implemented">
+        <input type="radio" disabled /> Straight transition
+      </label>
     </Group>
   );
 }
@@ -338,6 +371,14 @@ function ChamferBody({ app, pm }: { app: App; pm: Extract<DressupPM, { kind: "ch
 function ChamferSizes({ app, f, mode, set }: { app: App; f: ChamferFeature; mode: ChamferMode; set: (change: () => void) => void }) {
   const distance = (text: string) => <NumField label={text} value={f.distance} app={app} onChange={(v) => set(() => (f.distance = positive(v)))} />;
   const second = <NumField label="Distance 2" value={f.distance2 ?? f.distance} app={app} onChange={(v) => set(() => (f.distance2 = positive(v)))} />;
+  const method = (symmetric: boolean, change?: (symmetric: boolean) => void, face?: boolean) => (
+    <Choice
+      label="Chamfer Method"
+      value={symmetric ? "symmetric" : "asymmetric"}
+      options={[["symmetric", "Symmetric"], ["asymmetric", "Asymmetric", !change], ...(face ? ([["chord", "Chord Width", true], ["hold", "Hold Line", true]] as [string, string, boolean][]) : [])]}
+      onChange={(v) => set(() => change?.(v === "symmetric"))}
+    />
+  );
   const equal = (checked: boolean, change: (on: boolean) => void) => (
     <label className="chk">
       <input type="checkbox" checked={checked} data-equal onChange={(e) => set(() => change(e.target.checked))} /> Equal distance
@@ -361,19 +402,24 @@ function ChamferSizes({ app, f, mode, set }: { app: App; f: ChamferFeature; mode
     case "distanceDistance":
       return (
         <>
-          {equal(mode === "equal", (on) => setChamferMode(f, on ? "equal" : "distanceDistance"))}
+          {method(mode === "equal", (on) => setChamferMode(f, on ? "equal" : "distanceDistance"))}
           {distance(mode === "equal" ? "Distance" : "Distance 1")}
           {mode === "distanceDistance" && second}
           {mode === "distanceDistance" && flip}
         </>
       );
     case "offsetFace":
-      return distance("Offset Distance");
+      return (
+        <>
+          {method(true, undefined)}
+          {distance("Offset Distance")}
+        </>
+      );
     case "faceFace": {
       const same = f.distance2 === undefined;
       return (
         <>
-          {equal(same, (on) => (on ? delete f.distance2 : (f.distance2 = f.distance)))}
+          {method(same, (on) => (on ? delete f.distance2 : (f.distance2 = f.distance)), true)}
           {distance(same ? "Distance" : "Distance 1")}
           {!same && second}
         </>
