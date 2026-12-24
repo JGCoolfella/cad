@@ -503,13 +503,17 @@ The current app becomes the reference the new engine must match.
     every value from the kernel trait (`mass_properties`, an accuracy-bounded variant) and
     combined in the engine. Checks: analytic box, cylinder and sphere tensors, a placed and
     rotated assembly, the corpus assembly against its parts; a native and browser scenario.
-  - [ ] **H1b Measure to parity** (M) — Arc/Circle Measurements (Center to Center, the
+  - [x] **H1b Measure to parity** (M; done 2026-12-24, section 8) — Arc/Circle Measurements (Center to Center, the
     default, Minimum, Maximum, Custom per arc), Point-to-Point mode, Projected On (none,
     screen, a plane or face), Units/Precision (document or custom units, decimals,
     scientific notation), Show XYZ Measurements, normal distance of parallel planes, a face's
     perimeter, every single-entity value from the engine for parts as for assemblies, the
     measurement history; parts and assemblies. Checks: analytic distances between circles,
-    cylinders and planes; scenario.
+    cylinders and planes; scenario. Also done: sketch entities, planes, axes, points and
+    coordinate systems, callouts at the entities, Mass Properties modeless. Remaining (later):
+    the arc condition chosen on a callout; Projected Area of curved faces and bodies; snapping
+    to intersections; reference geometry and sketches of components inside an assembly;
+    Create Sensor and Quick Copy Setting (greyed); Measure in drawings.
   - [ ] **H1c Interference remainder and Clearance Verification** (M) — Include multibody
     part interferences (the bodies of one part against one another); Clearance Verification,
     a new Evaluate command for assemblies (selected components or the rest of the
@@ -6070,3 +6074,59 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
     documents, file associations, drag and drop.
   - Phase H continues beside it.
   - Written up as phase M (section 6).
+- 2026-12-24 **H1b done** (Measure to parity, Mass Properties modeless), branch
+  `claude/h1b-measure-af7cbe`.
+  - **Engine.** `oc_engine::measure` behind `engine_measure` and `asm_measure`: every item
+    becomes a located entity, then parts and assemblies share one path (ARCHITECTURE, "Measure
+    (H1b)"). Values come from exact geometry; where both items have a centre and lie parallel
+    the distances are closed forms, else OCCT's `BRepExtrema`. `Kernel::curve` (one edge) and
+    `Kernel::planar_face` are new in the trait, for sketch entities and for unbounded planes
+    and lines against something finite.
+  - **Webview.** `src/app/measure.ts` (contract, units, text), `measureTool.ts` (state,
+    references, history), `src/ui/MeasureDialog.tsx`, `src/render/measureOverlay.ts` (callouts),
+    `src/ui/FloatingPanel.tsx` (a window that leaves the app usable, also for Mass
+    Properties). Each button of the dialog is a `measure.*` command.
+  - **Mass Properties** is a floating panel: Selected items follow the selection; when the
+    selection or the model no longer matches the values they are greyed with a notice until
+    Recalculate. A change of the dialog's own settings recalculates at once, as in H1a.
+  - **Tests.** `oc-kernel-occt/tests/queries.rs` (curves and planar faces),
+    `oc-engine/tests/measure.rs` (8: circles centre / minimum / maximum, cylinders, parallel
+    and angled planes, projections, the perimeter of a face with holes, Point-to-Point,
+    sketch entities and reference geometry, the same entities placed and turned in an
+    assembly), vitest `src/app/measure.test.ts` (7), the scenario
+    `crates/oc-app/scripts/measure.js` (49 checks: clicks in the graphics area and on the
+    dialog's buttons, in a part and an assembly), `massprops.js` extended to 34 checks.
+  - **Checked against the published help** (2024 user guide): the toolbar and its options, the
+    conditions of Custom Distance, Units/Precision, XYZ Relative To, right-click > Select, Esc
+    and the pin, "Click Recalculate to display new values". The wording of the results is not
+    in it (🔍).
+  - **Deviations.** The dialog's lengths follow the document's decimals (2 by default) instead
+    of three. The help lists up to six selections in the box; ours scrolls. Work added beyond
+    the entry: fractions of an inch, dual units, Total Area. The Electron app keeps the old
+    minimum distance (its engine is frozen), the exact options greyed; tried by hand on the
+    same engine in the Vite dev server.
+  - **Checks** (2026-12-24, window checks one at a time, each passed on its first run): Rust
+    357 passed, 0 failed, 18 ignored (`OC_RENDER_REQUIRE_GPU=1`); clippy clean; typecheck;
+    vitest 201/201; `npm run build`, `npm run build:web` (engine 23.9 MB); `test:wasm` 288
+    passed, 0 failed, 19 ignored. Desktop app: `--smoke` 7 faces, `picking.js`, `assembly.js`,
+    `massprops.js` 34/34, `measure.js` 49/49. Edge on WebGPU: `web:smoke`, `web:assembly`,
+    `web:massprops`, `web:measure`. Electron `--smoke` 7 faces, no errors. Not run: Firefox,
+    `web:relink`, the corpus runs, the installer.
+  - **Owner questions** (each with a recommendation):
+    1. **Names of the results** ("Center Distance", "Normal Distance", "Total Area",
+       "Projection"). 🔍 Recommendation: keep until compared with SOLIDWORKS on screen.
+    2. **A condition that has no meaning** (for example the maximum between cylinders that
+       are not parallel) falls back to the minimum distance, and the
+       dialog says so. Recommendation: keep.
+    3. **Point-to-Point: a third point begins a new measurement.** 🔍 Recommendation: keep.
+    4. **The acute angle, unsigned deltas and trailing zeros** are the defaults; the other
+       choices are options in Units/Precision. 🔍 Recommendation: keep.
+    5. **Mass Properties' Selected items take the app's selection** (Ctrl adds), so clicking a
+       component elsewhere for another reason marks the values out of date. The alternative is
+       a selection box of its own, where each click adds. Recommendation: keep; it leaves the
+       app fully usable while the panel is open.
+    6. **Esc** clears the selection first and closes Mass Properties the next time; it closes
+       Measure at once unless pinned. Recommendation: keep.
+    7. **What remains of Measure** (listed in the H1 entry). Recommendation: Measure in
+       drawings with H2c, components' reference geometry with the next assembly package, the
+       rest when asked for.
