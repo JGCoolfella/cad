@@ -109,3 +109,46 @@ fn errors() {
         assert!(!matches!(r, Ok(Answer::Deferred)), "{c}");
     }
 }
+
+/// M1: every open document has its own session. Two assemblies open at once each keep their
+/// build, the record differences are made against and the files they read; closing one leaves
+/// the other as it was.
+#[test]
+fn a_session_per_document() {
+    let dir = corpus().join("assemblies");
+    let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "ocasm")).collect();
+    files.sort();
+    let (a, b) = (files[0].to_string_lossy().to_string(), files[1].to_string_lossy().to_string());
+    let mut e = engine();
+    let mut docs = vec![];
+    for (s, p) in [(1, &a), (2, &b)] {
+        docs.push(json(&mut e, "asm_open", json!({ "session": s, "path": p }))["doc"].clone());
+    }
+    let mut build = |e: &mut oc_engine::engine::Engine, s: u32, base: Value| {
+        let (d, p) = if s == 1 { (&docs[0], &a) } else { (&docs[1], &b) };
+        header(&bytes(e, "asm_build", json!({ "session": s, "doc": d, "path": p, "lightweight": true, "quality": 3, "overrides": {}, "base": base })))
+    };
+    let (one, two) = (build(&mut e, 1, Value::Null), build(&mut e, 2, Value::Null));
+    assert_eq!(e.sessions(), 2);
+    for h in [&one, &two] {
+        assert_eq!(h["regenerated"], 0, "from its own file's caches");
+        let read = h["files"].as_array().unwrap();
+        assert!(!read.is_empty() && read.iter().all(|f| !f.as_str().unwrap().contains('\\') && f.as_str().unwrap().contains("corpus/")), "{read:?}");
+    }
+    // Each session numbers its replies itself: the other's build in between does not make
+    // this one's base stale (a stale base answers whole, with `base` missing).
+    assert_eq!((&one["gen"], &two["gen"]), (&json!(1), &json!(1)));
+    let again = build(&mut e, 1, one["gen"].clone());
+    assert_eq!((&again["gen"], &again["base"]), (&json!(2), &json!(1)));
+    let mass = |e: &mut oc_engine::engine::Engine, a: Value| json(e, "asm_mass", a)["occurrences"].clone();
+    let of = |s: u32| json!({ "session": s, "quality": 3 });
+    let (ma, mb) = (mass(&mut e, of(1)), mass(&mut e, of(2)));
+    assert!(!ma.as_array().unwrap().is_empty() && ma != mb);
+    assert_eq!(mass(&mut e, of(1)), ma);
+    // A command without a session works on the last one's.
+    assert_eq!(mass(&mut e, json!({ "quality": 3 })), ma);
+    json(&mut e, "engine_close", json!({ "session": 1 }));
+    assert_eq!(e.sessions(), 1);
+    assert!(request(&mut e, "asm_mass", json!({ "session": 1, "quality": 3 })).is_err());
+    assert_eq!(mass(&mut e, of(2)), mb);
+}

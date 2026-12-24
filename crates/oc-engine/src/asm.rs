@@ -29,6 +29,9 @@ pub type Overrides = HashMap<String, String>;
 /// SOLIDWORKS shows a part's unsaved edits in the assemblies that use it.
 pub struct Overlay {
     files: HashMap<String, Vec<u8>>,
+    /// The files read, or looked for and found edited (M1): a document that used one is out
+    /// of date once that file changes.
+    used: std::cell::RefCell<std::collections::BTreeSet<String>>,
 }
 
 fn key(p: &Path) -> String {
@@ -55,12 +58,18 @@ impl Overlay {
             };
             files.insert(key(p), bytes);
         }
-        Overlay { files }
+        Overlay { files, used: Default::default() }
+    }
+
+    /// The files read so far, with `/` between folders.
+    pub fn used(&self) -> Vec<String> {
+        self.used.borrow().iter().cloned().collect()
     }
 }
 
 impl Store for Overlay {
     fn read(&self, path: &Path) -> Option<Vec<u8>> {
+        self.used.borrow_mut().insert(normalize(path).to_string_lossy().replace('\\', "/"));
         self.files.get(&key(path)).cloned().or_else(|| Disk.read(path))
     }
     fn exists(&self, path: &Path) -> bool {
@@ -182,7 +191,8 @@ pub fn open(a: &mut Assembler<OcctKernel>, path: &Path) -> Reply {
 pub fn build(a: &mut Assembler<OcctKernel>, st: &mut AsmState, store: &MeshStore, doc: &AssemblyDocument, path: Option<&Path>, lightweight: bool, quality: f64, overrides: &Overrides, keep: bool, base: Option<u64>, extra: Option<Value>) -> BytesReply {
     let t0 = Instant::now();
     let opts = Options { quality, lightweight, search: vec![] };
-    let b = a.build(doc, &dir_of(path), &Overlay::new(overrides), &opts);
+    let files = Overlay::new(overrides);
+    let b = a.build(doc, &dir_of(path), &files, &opts);
     // One mesh handle per distinct part: the parts of the components and, inside
     // sub-assemblies, of their occurrences.
     let mut parts = serde_json::Map::new();
@@ -211,6 +221,8 @@ pub fn build(a: &mut Assembler<OcctKernel>, st: &mut AsmState, store: &MeshStore
         // G3c: parts read from their B-rep caches, bodies evicted to keep within the budget.
         "read": a.stats.read,
         "evicted": a.stats.evicted,
+        // Every file the build read, in sub-assemblies too (M1).
+        "files": files.used(),
         "timeMs": t0.elapsed().as_secs_f64() * 1e3,
     });
     if let Some(Value::Object(x)) = extra {

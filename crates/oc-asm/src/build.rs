@@ -261,6 +261,12 @@ impl<K: Kernel + Clone + Send> Assembler<K> {
         self.cache = if self.accepts(&cache) { cache } else { Cache::default() };
     }
 
+    /// Exchanges the open container's caches with `other`'s: each open document has its own
+    /// (M1, the engine's sessions).
+    pub fn swap_cache(&mut self, other: &mut Cache) {
+        std::mem::swap(&mut self.cache, other);
+    }
+
     /// The engine build this assembler's caches are keyed to (G3d): the app's version and
     /// the kernel's identity.
     pub fn engine(&self) -> cache::Engine {

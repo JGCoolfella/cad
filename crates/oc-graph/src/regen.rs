@@ -171,6 +171,12 @@ impl<K: Kernel> Regenerator<K> {
         }
     }
 
+    /// Lets go of the results pinned under names starting with `prefix` (M1: a closed
+    /// document's configurations); they stay until they are evicted.
+    pub fn unpin(&mut self, prefix: &str) {
+        self.pinned.retain(|(c, _)| !c.starts_with(prefix));
+    }
+
     /// Whether every result configuration `config` was pinned with is still cached.
     pub fn has_pinned(&self, config: &str) -> bool {
         self.pinned.iter().any(|(c, keys)| c == config && !keys.is_empty() && keys.iter().all(|k| self.cache.contains_key(k)))

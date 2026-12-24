@@ -64,6 +64,18 @@ async fn ask<T: Send + 'static>(s: &AppState, make: impl FnOnce(Sender<Result<T,
         .and_then(|r| r)
 }
 
+/// [`ask`] for the open document `session` (M1); none: the last command's.
+async fn ask_in<T: Send + 'static>(s: &AppState, session: Option<u32>, make: impl FnOnce(Sender<Result<T, String>>) -> Job) -> Result<T, String> {
+    ask(s, |reply| {
+        let job = make(reply);
+        match session {
+            Some(session) => Job::In { session, job: Box::new(job) },
+            None => job,
+        }
+    })
+    .await
+}
+
 #[tauri::command]
 async fn engine_rebuild(s: State<'_, AppState>, features: Vec<Feature>, preview: Option<Feature>, quality: f64, config: Option<String>) -> Result<Response, String> {
     let (features, preview) = (arcs(features), preview.map(Arc::new));
@@ -116,43 +128,49 @@ async fn engine_clear_cache(s: State<'_, AppState>) -> Result<(), String> {
     s.jobs.send(Job::ClearCache).map_err(|_| "engine stopped".to_string())
 }
 
+/// The document of `session` was closed (M1).
+#[tauri::command]
+async fn engine_close(s: State<'_, AppState>, session: u32) -> Result<(), String> {
+    s.jobs.send(Job::Close { session }).map_err(|_| "engine stopped".to_string())
+}
+
 // ---------------------------------------------------------------- assemblies (G1a)
 
 #[tauri::command]
-async fn asm_open(s: State<'_, AppState>, path: String) -> Result<serde_json::Value, String> {
+async fn asm_open(s: State<'_, AppState>, session: Option<u32>, path: String) -> Result<serde_json::Value, String> {
     let path = std::path::PathBuf::from(path);
-    ask(&s, |reply| Job::AsmOpen { path, reply }).await
+    ask_in(&s, session, |reply| Job::AsmOpen { path, reply }).await
 }
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-async fn asm_build(s: State<'_, AppState>, doc: Box<oc_doc::AssemblyDocument>, path: Option<String>, lightweight: bool, quality: f64, overrides: Option<asm::Overrides>, probe: Option<bool>, base: Option<u64>) -> Result<Response, String> {
+async fn asm_build(s: State<'_, AppState>, session: Option<u32>, doc: Box<oc_doc::AssemblyDocument>, path: Option<String>, lightweight: bool, quality: f64, overrides: Option<asm::Overrides>, probe: Option<bool>, base: Option<u64>) -> Result<Response, String> {
     let path = path.filter(|p| !p.is_empty()).map(std::path::PathBuf::from);
     let overrides = overrides.unwrap_or_default();
     // A probe (the SmartMates preview, G1d) leaves the last build as drags know it.
     let keep = !probe.unwrap_or(false);
     // Binary, and only what changed since the build the webview holds, `base` (G3d).
-    ask(&s, |reply| Job::AsmBuild { doc, path, lightweight, quality, overrides, keep, base, reply }).await.map(Response::new)
+    ask_in(&s, session, |reply| Job::AsmBuild { doc, path, lightweight, quality, overrides, keep, base, reply }).await.map(Response::new)
 }
 
 /// Move and Rotate Component by values (G1b).
 #[tauri::command]
-async fn asm_place(s: State<'_, AppState>, instance: String, to: oc_doc::Transform) -> Result<serde_json::Value, String> {
-    ask(&s, |reply| Job::AsmPlace { instance, to, reply }).await
+async fn asm_place(s: State<'_, AppState>, session: Option<u32>, instance: String, to: oc_doc::Transform) -> Result<serde_json::Value, String> {
+    ask_in(&s, session, |reply| Job::AsmPlace { instance, to, reply }).await
 }
 
 /// Mass properties of the open assembly (G1b; H1a: the dialog's settings in `options`).
 #[tauri::command]
-async fn asm_mass(s: State<'_, AppState>, quality: f64, options: Option<oc_engine::mass::MassOptions>) -> Result<serde_json::Value, String> {
+async fn asm_mass(s: State<'_, AppState>, session: Option<u32>, quality: f64, options: Option<oc_engine::mass::MassOptions>) -> Result<serde_json::Value, String> {
     let opts = Box::new(options.unwrap_or_default());
-    ask(&s, |reply| Job::AsmMass { quality, opts, reply }).await
+    ask_in(&s, session, |reply| Job::AsmMass { quality, opts, reply }).await
 }
 
 /// Interference Detection over the open assembly (G1c). `selected`: instance paths (none:
 /// the whole assembly).
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-async fn asm_interference(s: State<'_, AppState>, selected: Vec<Vec<String>>, coincidence: bool, subassemblies: bool, include_hidden: bool, excluded: Option<Vec<Vec<String>>>, quality: f64) -> Result<serde_json::Value, String> {
+async fn asm_interference(s: State<'_, AppState>, session: Option<u32>, selected: Vec<Vec<String>>, coincidence: bool, subassemblies: bool, include_hidden: bool, excluded: Option<Vec<Vec<String>>>, quality: f64) -> Result<serde_json::Value, String> {
     let paths = |v: Vec<Vec<String>>| v.into_iter().map(|p| p.iter().map(|x| oc_doc::Id::new(x)).collect()).collect();
     let opts = oc_asm::InterferenceOptions {
         selected: paths(selected),
@@ -161,39 +179,39 @@ async fn asm_interference(s: State<'_, AppState>, selected: Vec<Vec<String>>, co
         include_hidden,
         excluded: paths(excluded.unwrap_or_default()),
     };
-    ask(&s, |reply| Job::AsmInterference { opts, quality, reply }).await
+    ask_in(&s, session, |reply| Job::AsmInterference { opts, quality, reply }).await
 }
 
 /// Measure in the open assembly (G1c): picked entities of occurrences.
 #[tauri::command]
-async fn asm_measure(s: State<'_, AppState>, picks: Vec<asm::Pick>, quality: f64) -> Result<serde_json::Value, String> {
-    ask(&s, |reply| Job::AsmMeasure { picks, quality, reply }).await
+async fn asm_measure(s: State<'_, AppState>, session: Option<u32>, picks: Vec<asm::Pick>, quality: f64) -> Result<serde_json::Value, String> {
+    ask_in(&s, session, |reply| Job::AsmMeasure { picks, quality, reply }).await
 }
 
 #[tauri::command]
-async fn asm_drag(s: State<'_, AppState>, instance: String, grab: [f64; 3], target: [f64; 3], lever: f64) -> Result<serde_json::Value, String> {
-    ask(&s, |reply| Job::AsmDrag { instance, grab, target, lever, reply }).await
+async fn asm_drag(s: State<'_, AppState>, session: Option<u32>, instance: String, grab: [f64; 3], target: [f64; 3], lever: f64) -> Result<serde_json::Value, String> {
+    ask_in(&s, session, |reply| Job::AsmDrag { instance, grab, target, lever, reply }).await
 }
 
 #[tauri::command]
-async fn asm_entity(s: State<'_, AppState>, part: String, kind: String, index: u32, quality: f64) -> Result<serde_json::Value, String> {
-    ask(&s, |reply| Job::AsmEntity { part, kind, index, quality, reply }).await
+async fn asm_entity(s: State<'_, AppState>, session: Option<u32>, part: String, kind: String, index: u32, quality: f64) -> Result<serde_json::Value, String> {
+    ask_in(&s, session, |reply| Job::AsmEntity { part, kind, index, quality, reply }).await
 }
 
 /// An entity of an occurrence of the last build as it is now (G1d in-context references):
 /// `{ entity, world }`, or an error when it is missing.
 #[tauri::command]
-async fn asm_ref(s: State<'_, AppState>, path: Vec<String>, entity: Box<oc_doc::MateEntity>, quality: f64) -> Result<serde_json::Value, String> {
+async fn asm_ref(s: State<'_, AppState>, session: Option<u32>, path: Vec<String>, entity: Box<oc_doc::MateEntity>, quality: f64) -> Result<serde_json::Value, String> {
     let path = path.iter().map(|x| oc_doc::Id::new(x)).collect();
-    ask(&s, |reply| Job::AsmRef { path, entity, quality, reply }).await
+    ask_in(&s, session, |reply| Job::AsmRef { path, entity, quality, reply }).await
 }
 
 #[tauri::command]
-async fn asm_save(s: State<'_, AppState>, doc: Box<oc_doc::AssemblyDocument>, path: String, from: Option<String>, quality: f64, overrides: Option<asm::Overrides>) -> Result<serde_json::Value, String> {
+async fn asm_save(s: State<'_, AppState>, session: Option<u32>, doc: Box<oc_doc::AssemblyDocument>, path: String, from: Option<String>, quality: f64, overrides: Option<asm::Overrides>) -> Result<serde_json::Value, String> {
     let path = std::path::PathBuf::from(path);
     let from = from.filter(|p| !p.is_empty()).map(std::path::PathBuf::from);
     let overrides = overrides.unwrap_or_default();
-    ask(&s, |reply| Job::AsmSave { doc, path, from, quality, overrides, reply }).await
+    ask_in(&s, session, |reply| Job::AsmSave { doc, path, from, quality, overrides, reply }).await
 }
 
 // ---------------------------------------------------------------- drawings (H2a)
@@ -285,6 +303,14 @@ async fn view_box(s: State<'_, AppState>, req: Box<pick::BoxReq>) -> Result<pick
 #[tauri::command]
 async fn view_stats(s: State<'_, AppState>) -> Result<Option<view::FrameStats>, String> {
     answer(&s, ViewMsg::Stats).await
+}
+
+/// The last frame drawn, at most `max` pixels on its longer side (M1, a tab's picture):
+/// width and height (u32, little-endian), then RGBA rows. Empty when nothing was drawn.
+#[tauri::command]
+async fn view_thumb(s: State<'_, AppState>, max: u32) -> Result<Response, String> {
+    let c = answer(&s, |tx| ViewMsg::Thumb(max, tx)).await?;
+    Ok(Response::new(c.map_or(vec![], |c| [&c.width.to_le_bytes()[..], &c.height.to_le_bytes()[..], &c.data].concat())))
 }
 
 /// A plane name rasterised by the webview: raw RGBA bytes, size and key in headers.
@@ -490,6 +516,7 @@ fn main() {
             engine_measure,
             engine_convert,
             engine_clear_cache,
+            engine_close,
             asm_open,
             asm_build,
             asm_ref,
@@ -511,6 +538,7 @@ fn main() {
             view_pick,
             view_box,
             view_stats,
+            view_thumb,
             app_info,
             app_process_stats,
             app_doc,
