@@ -1,5 +1,5 @@
 //! The M5 feature types end to end (plan section 8): the edit tests of `corpus/torture`
-//! that the frozen TypeScript engine cannot build (TT9 to TT14, against closed forms),
+//! that the frozen TypeScript engine cannot build (TT9 to TT15, against closed forms),
 //! pattern and mirror instances, and what the features say when they cannot be built.
 mod common;
 
@@ -11,13 +11,14 @@ use oc_kernel_occt::{Body, OcctKernel};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
-const CASES: [&str; 6] = [
+const CASES: [&str; 7] = [
     "TT9-face-fillet-loses-its-chamfer",
     "TT10-full-round-follows-the-rib",
     "TT11-corner-chamfer-follows",
     "TT12-radii-stay-on-their-edges",
     "TT13-thick-floor-stays-the-floor",
     "TT14-face-chamfer-keeps-its-sides",
+    "TT15-hollow-stays-closed",
 ];
 
 fn doc_of(v: &Value) -> PartDocument {
@@ -251,6 +252,8 @@ fn what_cannot_be_built_says_why() {
     fails(json!({ "id": "x", "name": "x", "type": "chamfer", "chamferType": "vertex", "distance": 25, "edges": [], "vertex": { "p": [20, 30, 20] } }), "longer than its edge");
     fails(json!({ "id": "x", "name": "x", "type": "chamfer", "chamferType": "vertex", "distance": 25, "edges": [] }), "Select a vertex");
     fails(json!({ "id": "x", "name": "x", "type": "shell", "thickness": 2, "faces": [top()], "outward": false, "thicknesses": [{ "face": top(), "thickness": 4 }] }), "cannot also have its own thickness");
+    // A face to remove that no longer exists: an error, not a shell that is closed.
+    fails(json!({ "id": "x", "name": "x", "type": "shell", "thickness": 2, "outward": false, "faces": [{ "surface": "SPHERE", "center": [500, 0, 0], "normal": [1, 0, 0], "area": 1, "name": ["gone/side/x"] }] }), "Missing reference: faces to remove");
     // A face set that no longer exists.
     fails(json!({ "id": "x", "name": "x", "type": "fillet", "filletType": "face", "radius": 3, "edges": [], "faces": [], "set1": [{ "surface": "SPHERE", "center": [500, 0, 0], "normal": [1, 0, 0], "area": 1, "name": ["gone/side/x"] }], "set2": [top()] }), "Missing reference: face set 1");
 }

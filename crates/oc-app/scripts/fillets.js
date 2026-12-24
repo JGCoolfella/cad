@@ -2,7 +2,7 @@
 // npm run web:fillets): the Fillet, Chamfer and Shell PropertyManagers (OVERHAUL_PLAN M5),
 // driven by the mouse in the graphics area and by their own controls: type buttons, a
 // selection box per face set, multi radius, control points, vertex, Offset Face and Face
-// Face chamfers, wall thicknesses, errors, editing, undo, and a change upstream. The body of
+// Face chamfers, wall thicknesses, closed and outward shells, errors, editing, undo, and a change upstream. The body of
 // an async function: `a` is window.opencad, `wait` and `settle` come from smoke.rs. Throws
 // when a check fails.
 //
@@ -339,6 +339,19 @@ a.cancelPM();
 await rebuilt();
 
 // ---------------------------------------------------------------- shell
+// No face to remove: a closed space inside, 6 high around the Ø24 wall of the hole.
+await run("feat.shell");
+await value("Thickness", 2);
+check("closed shell: no face is asked for", items("faces").length === 0 && !error() && !a.message, { e: error(), m: a.message });
+await accept("closed shell", BLOCK - (56 * 36 - Math.PI * 144) * 6);
+await undo();
+// Outwards the walls meet in sharp edges: 64 × 44 × 12 around the part, the hole Ø16 in it.
+await run("feat.shell");
+await value("Thickness", 2);
+await click([10, 30, 10]);
+await previewed(() => [...document.querySelectorAll(".pm label.chk")].find((x) => x.textContent.includes("Shell outward")).querySelector("input").click());
+await accept("outward shell", (64 * 44 - Math.PI * 64) * 12 - BLOCK);
+await undo();
 await run("feat.shell");
 await value("Thickness", 2);
 await click([10, 30, 10]); // front removed

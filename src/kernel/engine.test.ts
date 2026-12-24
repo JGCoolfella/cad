@@ -76,6 +76,7 @@ describe("kernel engine (Node)", () => {
       [{ type: "chamfer", chamferType: "offsetFace", distance: 1, edges: [e] }, /^Offset Face chamfers cannot/],
       [{ type: "chamfer", chamferType: "faceFace", distance: 1, edges: [], set1: [f], set2: [g] }, /^Face Face chamfers cannot/],
       [{ type: "shell", thickness: 1, faces: [f], outward: false, thicknesses: [{ face: g, thickness: 2 }] }, /^Shells with several wall thicknesses cannot/],
+      [{ type: "shell", thickness: 1, faces: [], outward: false }, /^Shells with no face removed cannot/],
     ];
     for (const [over, error] of cases) {
       const all = [...base, { id: "x", name: "x", ...over } as Feature];

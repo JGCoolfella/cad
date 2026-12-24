@@ -6,6 +6,9 @@
 // - it returns an invalid part, or the part unchanged and "done", where the removed face runs
 //   smoothly into fillets. Built here as the closed offset plus the opening;
 // - with different thicknesses, faces that run smoothly into each other must agree.
+// Walls keep sharp edges sharp (the offset faces are extended until they meet), also where
+// the wall goes round the outside of an edge. With no face removed the part becomes hollow
+// and stays closed: the closed offset and the part are its two sides.
 // Whatever built it, `verify` measures the walls before the result is accepted.
 #include "oc-kernel-occt/cpp/local.h"
 
@@ -16,7 +19,6 @@
 #include <BRepAlgoAPI_Defeaturing.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
-#include <BRepOffsetAPI_MakeOffsetShape.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRep_Tool.hxx>
@@ -50,22 +52,90 @@ struct Walls {
   }
 };
 
-// BRepOffsetAPI_MakeThickSolid with a thickness per face.
+// Edges between two walls whose offset faces move apart: sharp and convex outwards, sharp
+// and concave inwards.
+std::vector<TopoDS_Shape> parting_edges(const TopoDS_Shape &s, const Walls &w) {
+  std::vector<TopoDS_Shape> out;
+  EdgeFaces ef = edge_faces(s);
+  for (int i = 1; i <= ef.Extent(); ++i) {
+    const TopoDS_Edge &e = TopoDS::Edge(ef.FindKey(i));
+    std::vector<TopoDS_Face> two = faces_of(ef, e);
+    if (two.size() != 2 || BRep_Tool::Degenerated(e) || w.is_open(two[0]) || w.is_open(two[1])) continue;
+    if (!smooth(e, two[0], two[1]) && convex(e, two[0], two[1]) == w.outward) out.push_back(e);
+  }
+  return out;
+}
+
+// How the walls meet at those edges: sharp in every case.
+enum class Join {
+  Extend,  // OCCT extends the offset faces until they meet; fails on many curved edges
+  Unround, // OCCT puts a pipe or sphere in between, which is then removed
+};
+
+// BRepOffsetAPI_MakeThickSolid with a thickness per face, and its walls sharp.
 struct ThickSolid : BRepOffsetAPI_MakeThickSolid {
-  void perform(const Tol &tol, const TopoDS_Shape &s, const Walls &w) {
+  // Without faces to remove, the closed offset of the whole part.
+  void perform(const Tol &tol, const TopoDS_Shape &s, const Walls &w, Join how) {
     const double sign = w.outward ? 1 : -1;
-    // Different walls meet in sharp edges only when the offset faces are extended until they
-    // intersect; one thickness keeps the rounded join the corpus was recorded with.
-    const GeomAbs_JoinType join = w.special.empty() ? GeomAbs_Arc : GeomAbs_Intersection;
+    const std::vector<TopoDS_Shape> parting = parting_edges(s, w);
+    // Without such edges the two agree, and Arc is the more robust.
+    const bool extend = !w.special.empty() || (!parting.empty() && how == Join::Extend);
     myLastUsedAlgo = OffsetAlgo_JOIN;
-    myOffsetShape.Initialize(s, sign * w.thickness, tol.offset, BRepOffset_Skin, false, false, join, false, false);
+    myOffsetShape.Initialize(s, sign * w.thickness, tol.offset, BRepOffset_Skin, false, false,
+                             extend ? GeomAbs_Intersection : GeomAbs_Arc, false, false);
     for (const auto &f : w.open) myOffsetShape.AddFace(TopoDS::Face(f));
     for (const auto &f : w.special) myOffsetShape.SetOffsetOnFace(TopoDS::Face(f.first), sign * f.second);
-    myOffsetShape.MakeThickSolid();
+    if (w.open.empty()) myOffsetShape.MakeOffsetShape();
+    else myOffsetShape.MakeThickSolid();
     if (!myOffsetShape.IsDone())
       fail("failed", "the shell could not be built (offset error " + std::to_string(myOffsetShape.Error()) + ")");
     myShape = myOffsetShape.Shape();
+    if (myShape.IsNull()) fail("failed", "the walls of the shell run into each other");
     Done();
+    if (!extend && !parting.empty()) unround(tol, s, parting);
+  }
+
+  const ShapeList &Generated(const TopoDS_Shape &s) override { return through(BRepOffsetAPI_MakeThickSolid::Generated(s)); }
+  const ShapeList &Modified(const TopoDS_Shape &s) override {
+    const ShapeList &list = BRepOffsetAPI_MakeThickSolid::Modified(s);
+    return list.IsEmpty() && sharp ? sharp->Modified(s) : through(list);
+  }
+
+private:
+  std::unique_ptr<BRepAlgoAPI_Defeaturing> sharp;
+  ShapeList mapped;
+
+  void unround(const Tol &tol, const TopoDS_Shape &s, const std::vector<TopoDS_Shape> &parting) {
+    std::vector<TopoDS_Shape> rounds;
+    auto add = [&](const TopoDS_Shape &from) {
+      for (ShapeList::Iterator it(BRepOffsetAPI_MakeThickSolid::Generated(from)); it.More(); it.Next())
+        if (it.Value().ShapeType() == TopAbs_FACE && !contains(rounds, it.Value())) rounds.push_back(it.Value());
+    };
+    for (const auto &e : parting) add(e);
+    ShapeMap vertices;
+    TopExp::MapShapes(s, TopAbs_VERTEX, vertices);
+    for (int i = 1; i <= vertices.Extent(); ++i) add(vertices(i));
+    if (rounds.empty()) return;
+    TopoDS_Shape body = myShape;
+    if (body.ShapeType() == TopAbs_SHELL) body = BRepBuilderAPI_MakeSolid(TopoDS::Shell(body)).Shape();
+    auto op = std::make_unique<BRepAlgoAPI_Defeaturing>();
+    op->SetShape(body);
+    for (const auto &f : rounds) op->AddFaceToRemove(f);
+    op->SetRunParallel(tol.parallel);
+    op->Build();
+    if (!op->IsDone() || op->HasErrors() || op->HasWarnings())
+      fail("failed", "the walls of the shell do not meet at a sharp edge");
+    myShape = op->Shape();
+    sharp = std::move(op);
+  }
+
+  const ShapeList &through(const ShapeList &list) {
+    if (!sharp) return list;
+    ShapeList out;
+    for (ShapeList::Iterator it(list); it.More(); it.Next())
+      for (const auto &x : images(*sharp, it.Value())) out.Append(x);
+    mapped = out;
+    return mapped;
   }
 };
 
@@ -137,10 +207,27 @@ void check_tangent_walls(const TopoDS_Shape &s, const Walls &w) {
   }
 }
 
-// How far `p` is from the surface under `f`.
-double surface_distance(const gp_Pnt &p, const TopoDS_Face &f) {
-  GeomAPI_ProjectPointOnSurf q(p, BRep_Tool::Surface(f));
-  return q.NbPoints() ? q.LowerDistance() : -1;
+// How far a wall's point is from the surface under `f`, and whether the wall faces the way
+// an offset of `f` must (an offset turned inside out has the right distance too).
+struct Wall {
+  double distance = -1;
+  bool faces_right = true;
+};
+Wall wall_at(const Inside &in, const TopoDS_Face &f, bool outward) {
+  Wall out;
+  GeomAPI_ProjectPointOnSurf q(in.p, BRep_Tool::Surface(f));
+  if (!q.NbPoints()) return out;
+  out.distance = q.LowerDistance();
+  double u, v;
+  q.LowerDistanceParameters(u, v);
+  gp_Pnt p;
+  gp_Vec du, dv;
+  BRep_Tool::Surface(f)->D1(u, v, p, du, dv);
+  gp_Vec n = du.Crossed(dv);
+  if (n.Magnitude() < 1e-12) return out;
+  if (f.Orientation() == TopAbs_REVERSED) n.Reverse();
+  out.faces_right = (n.Dot(in.normal) > 0) == outward;
+  return out;
 }
 
 struct Built {
@@ -154,50 +241,106 @@ void verify(const Tol &tol, const Body &b, const Walls &w, const Built &r) {
   if (!(after > 0) || std::abs(after - before) <= 1e-9 * before || (!w.outward && after > before))
     fail("failed", "the shell left the part as it was");
   bool any = false;
+  ShapeMap faces;
+  TopExp::MapShapes(r.shape, TopAbs_FACE, faces);
   for (const FateS &f : r.h) {
     if (f.src != SrcFace || f.generated.empty()) continue;
     const TopoDS_Face &from = TopoDS::Face(b.faces(static_cast<int>(f.a) + 1));
     if (w.is_open(from)) continue;
     any = true;
     const double t = w.of(from);
-    for (const auto &g : f.generated)
-      for (const Inside &in : inside_points(TopoDS::Face(g), 2)) {
-        const double d = surface_distance(in.p, from);
-        if (d >= 0 && std::abs(d - t) > 2 * tol.offset)
-          fail("failed", "a wall of the shell is " + std::to_string(d) + " thick instead of " + std::to_string(t));
+    for (const auto &g : f.generated) {
+      // As it lies in the result: the history does not keep the side.
+      const int at = faces.FindIndex(g);
+      if (!at) continue;
+      for (const Inside &in : inside_points(TopoDS::Face(faces(at)), 2)) {
+        const Wall x = wall_at(in, from, w.outward);
+        if (x.distance >= 0 && std::abs(x.distance - t) > 2 * tol.offset)
+          fail("failed", "a wall of the shell is " + std::to_string(x.distance) + " thick instead of " + std::to_string(t));
+        if (!x.faces_right) fail("failed", "the walls of the shell run into each other");
       }
+    }
   }
   if (!any) fail("failed", "the shell has no inner walls");
 }
 
-Built direct(const Tol &tol, const Body &b, const Walls &w) {
+Built direct(const Tol &tol, const Body &b, const Walls &w, Join how) {
   check_tangent_walls(b.s, w);
   ThickSolid mk;
-  mk.perform(tol, b.s, w);
+  mk.perform(tol, b.s, w, how);
   Built r{mk.Shape(), {}};
   record_body(mk, b, 0, r.h);
   return r;
 }
 
-// Shell the part without its small fillets, then keep what is inside the real part.
-Built over_fillets(const Tol &tol, const Body &b, const Walls &w, const std::vector<TopoDS_Shape> &fillets) {
-  BRepAlgoAPI_Defeaturing plain;
-  plain.SetShape(b.s);
-  for (const auto &f : fillets) plain.AddFaceToRemove(f);
-  plain.SetRunParallel(tol.parallel);
-  plain.Build();
-  if (!plain.IsDone() || plain.HasErrors() || plain.HasWarnings())
-    fail("refused", "The thickness reaches the radius of a fillet that cannot be left out of the inside");
-  Walls pw = w;
-  pw.open.clear();
-  pw.special.clear();
-  for (const auto &f : w.open)
-    for (const auto &i : images(plain, f)) pw.open.push_back(i);
-  for (const auto &f : w.special)
-    for (const auto &i : images(plain, f.first)) pw.special.push_back({i, f.second});
-  check_tangent_walls(plain.Shape(), pw);
+// The offset of the whole part as one solid.
+TopoDS_Shape solid_of(const TopoDS_Shape &offset) {
+  if (offset.IsNull()) fail("failed", "the walls of the shell leave no inside");
+  TopoDS_Shape s = offset;
+  if (s.ShapeType() != TopAbs_SOLID) {
+    TopExp_Explorer ex(s, TopAbs_SHELL);
+    if (!ex.More()) fail("failed", "the inside of the shell is not closed");
+    s = BRepBuilderAPI_MakeSolid(TopoDS::Shell(ex.Current())).Shape();
+  }
+  if (volume(s) < 0) s.Reverse();
+  if (!check_shape(s).valid) fail("failed", "the inside of the shell is not a solid");
+  return s;
+}
+
+// The part without its small fillets, and the walls on it.
+struct Plain {
+  BRepAlgoAPI_Defeaturing op;
+  Walls w;
+  Plain(const Tol &tol, const Body &b, const Walls &from, const std::vector<TopoDS_Shape> &fillets) : w(from) {
+    op.SetShape(b.s);
+    for (const auto &f : fillets) op.AddFaceToRemove(f);
+    op.SetRunParallel(tol.parallel);
+    op.Build();
+    if (!op.IsDone() || op.HasErrors() || op.HasWarnings())
+      fail("refused", "The thickness reaches the radius of a fillet that cannot be left out of the inside");
+    w.open.clear();
+    w.special.clear();
+    for (const auto &f : from.open)
+      for (const auto &i : images(op, f)) w.open.push_back(i);
+    for (const auto &f : from.special)
+      for (const auto &i : images(op, f.first)) w.special.push_back({i, f.second});
+    check_tangent_walls(op.Shape(), w);
+  }
+};
+
+// No face removed: the part with a closed space inside, or a closed skin around its space.
+Built closed(const Tol &tol, const Body &b, const Walls &w, const std::vector<TopoDS_Shape> &fillets, Join how) {
+  std::unique_ptr<Plain> plain;
+  if (fillets.empty()) check_tangent_walls(b.s, w);
+  else plain = std::make_unique<Plain>(tol, b, w, fillets);
   ThickSolid mk;
-  mk.perform(tol, plain.Shape(), pw);
+  mk.perform(tol, plain ? plain->op.Shape() : b.s, plain ? plain->w : w, how);
+  const TopoDS_Shape other = solid_of(mk.Shape());
+  // One side must lie wholly inside the other: nothing of the inner one is left outside.
+  const TopoDS_Shape &outer = w.outward ? other : b.s, &inner = w.outward ? b.s : other;
+  BRepAlgoAPI_Cut op;
+  combine(op, tol, outer, {inner}, false);
+  const double vo = volume(outer), vi = volume(inner);
+  if (!(vi < vo) || std::abs(volume(op.Shape()) - (vo - vi)) > 1e-6 * vo)
+    fail("failed", "the walls of the shell run into each other");
+  Built r{op.Shape(), {}};
+  record_body(op, b, 0, r.h);
+  for (FateS &f : r.h) {
+    if (f.src != SrcFace) continue;
+    const TopoDS_Shape &face = b.faces(static_cast<int>(f.a) + 1);
+    for (const auto &i : plain ? images(plain->op, face) : std::vector<TopoDS_Shape>{face})
+      for (ShapeList::Iterator it(mk.Generated(i)); it.More(); it.Next())
+        if (it.Value().ShapeType() == TopAbs_FACE)
+          for (const auto &g : images(op, it.Value())) f.generated.push_back(g);
+  }
+  return r;
+}
+
+// Shell the part without its small fillets, then keep what is inside the real part.
+Built over_fillets(const Tol &tol, const Body &b, const Walls &w, const std::vector<TopoDS_Shape> &fillets, Join how) {
+  Plain plain(tol, b, w, fillets);
+  ThickSolid mk;
+  mk.perform(tol, plain.op.Shape(), plain.w, how);
   BRepAlgoAPI_Common op;
   combine(op, tol, b.s, {mk.Shape()}, true);
   Built r{op.Shape(), {}};
@@ -206,7 +349,7 @@ Built over_fillets(const Tol &tol, const Body &b, const Walls &w, const std::vec
     if (f.src != SrcFace) continue;
     const TopoDS_Shape &face = b.faces(static_cast<int>(f.a) + 1);
     const bool open = w.is_open(face);
-    for (const auto &i : images(plain, face)) {
+    for (const auto &i : images(plain.op, face)) {
       const ShapeList &from = open ? mk.Modified(i) : mk.Generated(i);
       for (ShapeList::Iterator it(from); it.More(); it.Next()) {
         if (it.Value().ShapeType() != TopAbs_FACE) continue;
@@ -234,18 +377,12 @@ bool open_faces_smooth(const Body &b, const Walls &w) {
 }
 
 // The closed inward offset of the whole part, opened by a prism through each removed face.
-Built through_smooth_opening(const Tol &tol, const Body &b, const Walls &w) {
-  BRepOffsetAPI_MakeOffsetShape inner;
-  inner.PerformByJoin(b.s, -w.thickness, tol.offset, BRepOffset_Skin, false, false, GeomAbs_Arc, false);
-  if (!inner.IsDone()) fail("failed", "the inside of the shell could not be built");
-  TopoDS_Shape core = inner.Shape();
-  if (core.ShapeType() != TopAbs_SOLID) {
-    TopExp_Explorer ex(core, TopAbs_SHELL);
-    if (!ex.More()) fail("failed", "the inside of the shell is not closed");
-    core = BRepBuilderAPI_MakeSolid(TopoDS::Shell(ex.Current())).Shape();
-  }
-  if (volume(core) < 0) core.Reverse();
-  if (!check_shape(core).valid) fail("failed", "the inside of the shell is not a solid");
+Built through_smooth_opening(const Tol &tol, const Body &b, const Walls &w, Join how) {
+  Walls all = w;
+  all.open.clear();
+  ThickSolid inner;
+  inner.perform(tol, b.s, all, how);
+  const TopoDS_Shape core = solid_of(inner.Shape());
   std::vector<TopoDS_Shape> plugs;
   std::vector<std::unique_ptr<BRepPrimAPI_MakePrism>> made;
   for (const auto &f : w.open) {
@@ -291,18 +428,24 @@ OpOut shell(const Tol &tol, const Body &body, rust::Slice<const uint32_t> open, 
   w.open = face_list(body, open);
   for (size_t i = 0; i < special.size(); ++i)
     if (std::abs(thick[i] - thickness) > 1e-9) w.special.push_back({face_at(body, special[i]), thick[i]});
-  auto accept = [&](Built r) {
+  const std::vector<TopoDS_Shape> small = absorbed(tol, body, w);
+  const bool runs_smooth = !outward && small.empty() && !w.open.empty() && open_faces_smooth(body, w);
+  if (runs_smooth && !w.special.empty()) fail("refused", "Different thicknesses need sharp edges around the faces to remove");
+  auto build = [&](Join how) {
+    Built r = w.open.empty()   ? closed(tol, body, w, small, how)
+              : !small.empty() ? over_fillets(tol, body, w, small, how)
+              : runs_smooth    ? through_smooth_opening(tol, body, w, how)
+                               : direct(tol, body, w, how);
     verify(tol, body, w, r);
     return finish(tol, r.shape, std::move(r.h), 0);
   };
-  const std::vector<TopoDS_Shape> small = absorbed(tol, body, w);
-  // With several thicknesses, or none left to try, the errors below are the user's.
-  if (!small.empty()) return accept(over_fillets(tol, body, w, small));
-  if (!outward && open_faces_smooth(body, w)) {
-    if (!w.special.empty()) fail("refused", "Different thicknesses need sharp edges around the faces to remove");
-    return accept(through_smooth_opening(tol, body, w));
+  if (!w.special.empty() || parting_edges(body.s, w).empty()) return build(Join::Extend);
+  try {
+    return build(Join::Extend);
+  } catch (const std::runtime_error &) {
+  } catch (const Standard_Failure &) {
   }
-  return accept(direct(tol, body, w));
+  return build(Join::Unround);
 }
 
 } // namespace occ

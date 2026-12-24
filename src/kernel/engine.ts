@@ -399,6 +399,7 @@ function applyFeature(f: Feature, st: StepState, features: Feature[]) {
     case "shell": {
       if (!st.shape) throw new Error("There is no body to shell");
       if (f.thicknesses?.length) throw new Error(`Shells with several wall thicknesses ${NEEDS_NATIVE}`);
+      if (!f.faces.length) throw new Error(`Shells with no face removed ${NEEDS_NATIVE}`);
       const faces = f.faces.map((sig) => findFace(st.shape!, sig)).filter((x): x is Face => !!x);
       const t = f.outward ? -f.thickness : f.thickness;
       if (!faces.length) throw new Error("Select at least one face to remove");

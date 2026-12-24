@@ -78,9 +78,7 @@ fn draft<K: Kernel>(c: &Ctx<'_, K>, f: &DraftFeature) -> FResult<()> {
 
 fn shell<K: Kernel>(c: &Ctx<'_, K>, f: &ShellFeature) -> FResult<()> {
     let s = c.shape().ok_or("There is no body to shell")?;
-    if f.faces.is_empty() {
-        return Err("Select at least one face to remove".into());
-    }
+    // No face to remove: hollow and closed. Faces that are lost are an error, not that.
     let open = c.find_faces(&f.faces, "faces to remove")?;
     let mut special = vec![];
     let mut lost = 0;

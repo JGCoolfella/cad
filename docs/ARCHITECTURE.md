@@ -201,10 +201,13 @@ version 1 and 2 files).
   - `full_round` (`cpp/round.cpp`): the cylinder or torus tangent to the three sets cuts the
     centre away (or fills up to it). `chamfer_vertex`: a half-space cut. `ChamferSize::OffsetFace`:
     OCCT's two-distance chamfer, with the distances measured from where the offset faces meet.
-  - `shell` (`cpp/shell.cpp`): OCCT's thick solid with the Intersection join when walls differ; where
+  - `shell` (`cpp/shell.cpp`): OCCT's thick solid, its walls meeting in sharp edges. Where the
+    offset faces of an edge move apart OCCT extends them (the Intersection join); where that
+    fails (most curved edges) its rounded wall is built and the rounding removed again. With
+    no face to remove, the closed offset and the part are the two sides of the result. Where
     a wall is as thick as a fillet's radius the fillet is removed on the inside; where the
     opening runs into fillets, a closed offset plus the opening's prism is cut out. The walls
-    are measured before the result is accepted.
+    are measured, and must face the right way, before the result is accepted.
   - A request outside what these cover is `KernelError::Refused` with a sentence for the user,
     which becomes the feature's error. `src/law.rs` gives OCCT a radius law with control points
     that does not overshoot them.

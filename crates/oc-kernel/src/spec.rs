@@ -152,7 +152,8 @@ pub struct VertexChamferSpec {
     pub distances: Vec<(EdgeId, f64)>,
 }
 
-/// Hollow a solid, removing `open` faces.
+/// Hollow a solid, removing `open` faces; with none it stays closed. Walls meet sharply at
+/// sharp edges, on both sides.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShellSpec {
     pub open: Vec<FaceId>,

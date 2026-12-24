@@ -69,6 +69,7 @@ describe("picks", () => {
     expect([pm.feature.set1!.length, pm.feature.center!.length, pm.feature.set2!.length]).toEqual([0, 1, 1]);
     expect(incomplete(pm)).toBe("Select faces for Side Face Set 1.");
     const s = shell();
+    expect(incomplete(s)).toBeNull(); // no face removed: hollow and closed
     pick(s, "faces", { kind: "face", id: 1 }, m, m);
     pick(s, "thicknesses", { kind: "face", id: 1 }, m, m);
     expect(s.feature.faces).toEqual([]);

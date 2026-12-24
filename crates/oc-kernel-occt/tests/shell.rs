@@ -1,5 +1,6 @@
 //! The M5 torture set for shells (plan section 8): walls of several thicknesses, walls that
-//! reach a fillet's radius, and openings that run smoothly into fillets, against closed forms.
+//! reach a fillet's radius, openings that run smoothly into fillets, sharp joins, and shells
+//! with no face removed, against closed forms.
 mod common;
 
 use common::*;
@@ -122,5 +123,80 @@ fn openings_that_run_into_fillets() {
         ("all edges, equal", Want::Solid(v - 26.0 * 16.0 * 8.0, 30), Box::new(move |k| open(k, 2.0))),
         ("all edges, thicker", Want::Solid(v - 24.0 * 14.0 * 7.0, 31), Box::new(move |k| open(k, 3.0))),
         ("rounded disc", Want::Solid(1000.0 * PI - rim(20.0 * PI, 3.0, PI) - (648.0 * PI - rim(18.0 * PI, 2.0, PI)) - 49.0 * PI, 7), Box::new(move |k| disc(k, 1.0))),
+    ]);
+}
+
+/// A Ø20 pipe along Z (-20..20) with a branch along X to 30, every face `d` further out.
+fn tee(k: &OcctKernel, d: f64) -> Body {
+    let run = prism(k, Region::new(circle(0.0, 0.0, 10.0 + d, -20.0 - d)), [0.0, 0.0, 40.0 + 2.0 * d]).body;
+    let branch = Wire::new(vec![Segment::Circle { center: [0.0; 3], normal: RIGHT, radius: 6.0 + d }]);
+    fuse(k, &run, &prism(k, Region::new(branch), [30.0 + d, 0.0, 0.0]).body)
+}
+
+fn volume(k: &OcctKernel, b: &Body) -> f64 {
+    k.mass_properties(b).unwrap().volume
+}
+
+fn ell(k: &OcctKernel) -> Body {
+    let p = |x: f64, y: f64| [x, y, 0.0];
+    prism(k, Region::new(Wire::polygon(&[p(0.0, 0.0), p(30.0, 0.0), p(30.0, 10.0), p(10.0, 10.0), p(10.0, 30.0), p(0.0, 30.0)])), [0.0, 0.0, 20.0]).body
+}
+
+fn cylinder(k: &OcctKernel) -> Body {
+    prism(k, Region::new(circle(0.0, 0.0, 10.0, 0.0)), [0.0, 0.0, 20.0]).body
+}
+
+/// Walls meet in sharp edges on both sides of every sharp edge (plan section 8, M5 owner
+/// decision 1).
+#[test]
+fn sharp_joins() {
+    let k = &kernel();
+    let (t0, t1) = (volume(k, &tee(k, 0.0)), volume(k, &tee(k, 1.0)));
+    // The open run: its cavity goes on through the removed end.
+    let end = |k: &OcctKernel, b: &Body| flat(k, b, Z, 20.0);
+    torture(vec![
+        ("box outwards", Want::Solid(34.0 * 24.0 * 12.0 - 6000.0, 11), Box::new(|k| {
+            let b = block(k, 30.0, 20.0, 10.0);
+            shell(k, &b, &[flat(k, &b, Z, 10.0)], 2.0, true, vec![])
+        })),
+        ("cup outwards", Want::Solid(PI * (132.25 * 21.5 - 2000.0), 5), Box::new(|k| {
+            let b = cylinder(k);
+            shell(k, &b, &[flat(k, &b, Z, 20.0)], 1.5, true, vec![])
+        })),
+        ("inner corner of an L", Want::Solid(10000.0 - (28.0 * 8.0 + 8.0 * 20.0) * 19.0, 15), Box::new(|k| {
+            let b = ell(k);
+            shell(k, &b, &[flat(k, &b, Z, 20.0)], 1.0, false, vec![])
+        })),
+        // OCCT cannot extend the curved edge of a tee; its rounded wall is made sharp.
+        ("pipe tee outwards", Want::Solid(t1 - 121.0 * PI - t0, 9), Box::new(move |k| {
+            let b = tee(k, 0.0);
+            shell(k, &b, &[end(k, &b)], 1.0, true, vec![])
+        })),
+    ]);
+}
+
+/// No face removed: a closed space inside, or a closed skin around the space the part took.
+#[test]
+fn closed() {
+    let k = &kernel();
+    let (t0, t1, inner) = (volume(k, &tee(k, 0.0)), volume(k, &tee(k, 1.0)), volume(k, &tee(k, -1.0)));
+    let v = rounded_box(30.0, 20.0, 10.0, 2.0);
+    let all = |k: &OcctKernel| fillet(k, &block(k, 30.0, 20.0, 10.0), 2.0, |_| true);
+    torture(vec![
+        ("box", Want::Solid(6000.0 - 26.0 * 16.0 * 6.0, 12), Box::new(|k| shell(k, &block(k, 30.0, 20.0, 10.0), &[], 2.0, false, vec![]))),
+        ("box outwards", Want::Solid(34.0 * 24.0 * 14.0 - 6000.0, 12), Box::new(|k| shell(k, &block(k, 30.0, 20.0, 10.0), &[], 2.0, true, vec![]))),
+        ("thick floor", Want::Solid(6000.0 - 26.0 * 16.0 * 4.0, 12), Box::new(|k| {
+            let b = block(k, 30.0, 20.0, 10.0);
+            shell(k, &b, &[], 2.0, false, vec![(flat(k, &b, BOTTOM, 0.0), 4.0)])
+        })),
+        ("cylinder", Want::Solid(PI * (2000.0 - 64.0 * 16.0), 6), Box::new(|k| shell(k, &cylinder(k), &[], 2.0, false, vec![]))),
+        ("L", Want::Solid(10000.0 - (28.0 * 8.0 + 8.0 * 20.0) * 18.0, 16), Box::new(|k| shell(k, &ell(k), &[], 1.0, false, vec![]))),
+        ("every edge rounded", Want::Solid(v - rounded_box(28.0, 18.0, 8.0, 1.0), 52), Box::new(move |k| shell(k, &all(k), &[], 1.0, false, vec![]))),
+        ("as thick as the fillets", Want::Solid(v - 26.0 * 16.0 * 6.0, 32), Box::new(move |k| shell(k, &all(k), &[], 2.0, false, vec![]))),
+        ("pipe tee", Want::Solid(t0 - inner, 10), Box::new(|k| shell(k, &tee(k, 0.0), &[], 1.0, false, vec![]))),
+        ("pipe tee outwards", Want::Solid(t1 - t0, 10), Box::new(|k| shell(k, &tee(k, 0.0), &[], 1.0, true, vec![]))),
+        ("half as thick as the part", Want::Error, Box::new(|k| shell(k, &block(k, 30.0, 20.0, 10.0), &[], 5.0, false, vec![]))),
+        ("thicker than that", Want::Error, Box::new(|k| shell(k, &block(k, 30.0, 20.0, 10.0), &[], 6.0, false, vec![]))),
+        ("thicker than the part", Want::Error, Box::new(|k| shell(k, &block(k, 30.0, 20.0, 10.0), &[], 40.0, false, vec![]))),
     ]);
 }

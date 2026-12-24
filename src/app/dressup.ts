@@ -58,7 +58,8 @@ export function activeBox(pm: DressupPM, field: string) {
 /** What is still to be selected, or null when the feature can be built. */
 export function incomplete(pm: DressupPM): string | null {
   const f = pm.feature;
-  if (pm.kind === "shell") return pm.feature.faces.length ? null : "Select the faces to remove.";
+  // Without faces to remove a shell is hollow and stays closed.
+  if (pm.kind === "shell") return null;
   for (const b of boxes(pm)) {
     const n = b.field === "items" ? (f as FilletFeature).edges.length + ((f as FilletFeature).faces?.length ?? 0) : b.field === "vertex" ? ((f as ChamferFeature).vertex ? 1 : 0) : (setOf(f as FilletFeature, b.field as FaceSet)?.length ?? 0);
     if (!n) return b.field === "items" ? (pm.kind === "fillet" ? "Select edges or faces to fillet." : "Select edges to chamfer.") : b.field === "vertex" ? "Select a vertex to chamfer." : `Select faces for ${b.label}.`;
