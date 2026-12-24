@@ -61,6 +61,30 @@ describe("kernel engine (Node)", () => {
     expect(b.statuses).toEqual(a.statuses);
   });
 
+  it("says so on a fillet, chamfer or shell type it does not know, and builds nothing else", () => {
+    clearCache();
+    const base = boxWithHole().slice(0, 2);
+    const { faces, edges } = rebuild(base).mesh!;
+    const [f, g] = [faces[0].sig, faces[1].sig], e = edges[0].sig;
+    const v = massProps(finalShape(base)!).volume;
+    const cases: [Partial<Feature>, RegExp][] = [
+      [{ type: "fillet", filletType: "face", radius: 1, edges: [], faces: [], set1: [f], set2: [g] }, /^Face fillets cannot be built/],
+      [{ type: "fillet", filletType: "fullRound", radius: 1, edges: [], faces: [], set1: [f], center: [g], set2: [f] }, /^Full round fillets cannot/],
+      [{ type: "fillet", radius: 1, radii: [2], edges: [e], faces: [] }, /^Multi radius fillets cannot/],
+      [{ type: "fillet", radius: 1, radius2: 2, variable: [{ start: 1, end: 2, points: [[0.5, 1]] }], edges: [e], faces: [] }, /^Variable size fillets with radii per edge cannot/],
+      [{ type: "chamfer", chamferType: "vertex", distance: 1, edges: [], vertex: { p: e.a } }, /^Vertex chamfers cannot/],
+      [{ type: "chamfer", chamferType: "offsetFace", distance: 1, edges: [e] }, /^Offset Face chamfers cannot/],
+      [{ type: "chamfer", chamferType: "faceFace", distance: 1, edges: [], set1: [f], set2: [g] }, /^Face Face chamfers cannot/],
+      [{ type: "shell", thickness: 1, faces: [f], outward: false, thicknesses: [{ face: g, thickness: 2 }] }, /^Shells with several wall thicknesses cannot/],
+      [{ type: "shell", thickness: 1, faces: [], outward: false }, /^Shells with no face removed cannot/],
+    ];
+    for (const [over, error] of cases) {
+      const all = [...base, { id: "x", name: "x", ...over } as Feature];
+      expect(rebuild(all).statuses.find((s) => s.id === "x")?.error).toMatch(error);
+      expect(massProps(finalShape(all)!).volume).toBeCloseTo(v, 6);
+    }
+  });
+
   it("reports a failing feature without aborting the rebuild", () => {
     clearCache();
     const fs = boxWithHole();

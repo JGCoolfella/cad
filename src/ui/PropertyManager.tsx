@@ -8,6 +8,7 @@ import { Icon } from "./icons";
 import { Group, NumField } from "./pmWidgets";
 import { RelationsPanel, sketchToolPM } from "./SketchPM";
 import { OP_TOOLS } from "../sketch/editor";
+import { dressupPM } from "./DressupPM";
 import { patternPM } from "./PatternPM";
 import { refName } from "./refs";
 import { refGeomPM } from "./RefGeomPM";
@@ -162,92 +163,13 @@ export function PropertyManager({ app, ctx }: { app: App; ctx: Ctx }) {
       );
       break;
     }
-    case "fillet": {
-      const f = pm.feature;
-      title = "Fillet";
-      icon = "fillet";
-      body = (
-        <>
-          <Group title="Fillet Type">
-            <div className="pm-row seg">
-              <button className={`tbtn ${f.radius2 === undefined ? "on" : ""}`} title="Constant Size Fillet" onClick={() => ((f.radius2 = undefined), touch())}>
-                ◜
-              </button>
-              <button className={`tbtn ${f.radius2 !== undefined ? "on" : ""}`} title="Variable Size Fillet" onClick={() => ((f.radius2 = f.radius2 ?? f.radius * 2), touch())}>
-                ◝
-              </button>
-              <button className="tbtn" disabled title="Face Fillet (not yet implemented)">◞</button>
-              <button className="tbtn" disabled title="Full Round Fillet (not yet implemented)">◟</button>
-            </div>
-          </Group>
-          <Group title="Items To Fillet">
-            <div className="sel-box">
-              {f.edges.map((e, i) => (
-                <div key={"e" + i}>{app.isMissingRef(f.id, e) ? <b>Missing</b> : <>Edge&lt;{i + 1}&gt;</>}</div>
-              ))}
-              {f.faces.map((x, i) => (
-                <div key={"f" + i}>{app.isMissingRef(f.id, x) ? <b>Missing</b> : <>Face&lt;{i + 1}&gt;</>}</div>
-              ))}
-              {!f.edges.length && !f.faces.length && <div className="muted">Select edges or faces in the graphics area</div>}
-            </div>
-            <label className="chk">
-              <input type="checkbox" checked readOnly /> Tangent propagation
-            </label>
-          </Group>
-          <Group title="Fillet Parameters">
-            <NumField label={f.radius2 !== undefined ? "Start radius" : "Radius"} value={f.radius} app={app} onChange={(v) => ((f.radius = Math.max(1e-4, v)), touch())} />
-            {f.radius2 !== undefined && <NumField label="End radius" value={f.radius2} app={app} onChange={(v) => ((f.radius2 = Math.max(1e-4, v)), touch())} />}
-          </Group>
-        </>
-      );
-      break;
-    }
-    case "chamfer": {
-      const f = pm.feature;
-      title = "Chamfer";
-      icon = "chamfer";
-      body = (
-        <>
-          <Group title="Items To Chamfer">
-            <div className="sel-box">
-              {f.edges.map((e, i) => (
-                <div key={i}>{app.isMissingRef(f.id, e) ? <b>Missing</b> : <>Edge&lt;{i + 1}&gt;</>}</div>
-              ))}
-              {!f.edges.length && <div className="muted">Select edges in the graphics area</div>}
-            </div>
-          </Group>
-          <Group title="Chamfer Type">
-            <select value={f.chamferType === "angleDistance" ? "angleDistance" : "distanceDistance"} onChange={(e) => ((f.chamferType = e.target.value === "angleDistance" ? "angleDistance" : "equal"), touch())}>
-              <option value="angleDistance">Angle Distance</option>
-              <option value="distanceDistance">Distance Distance</option>
-              <option value="vertex" disabled>
-                Vertex
-              </option>
-              <option value="offsetFace" disabled>
-                Offset Face
-              </option>
-              <option value="faceFace" disabled>
-                Face Face
-              </option>
-            </select>
-          </Group>
-          <Group title="Chamfer Parameters">
-            {f.chamferType !== "angleDistance" && (
-              <label className="chk">
-                <input type="checkbox" checked={(f.chamferType ?? "equal") === "equal"} onChange={(e) => ((f.chamferType = e.target.checked ? "equal" : "distanceDistance"), (f.distance2 = f.distance2 ?? f.distance), touch())} /> Equal distance
-              </label>
-            )}
-            <NumField label={f.chamferType === "distanceDistance" ? "Distance 1" : "Distance"} value={f.distance} app={app} onChange={(v) => ((f.distance = Math.max(1e-4, v)), touch())} />
-            {f.chamferType === "distanceDistance" && <NumField label="Distance 2" value={f.distance2 ?? f.distance} app={app} onChange={(v) => ((f.distance2 = Math.max(1e-4, v)), touch())} />}
-            {f.chamferType === "angleDistance" && <NumField label="Angle" angle value={f.angle ?? Math.PI / 4} app={app} onChange={(v) => ((f.angle = Math.max(0.01, Math.min(Math.PI / 2 - 0.01, v))), touch())} />}
-            {f.chamferType && f.chamferType !== "equal" && (
-              <label className="chk">
-                <input type="checkbox" checked={!!f.flip} onChange={(e) => ((f.flip = e.target.checked), touch())} /> Flip direction
-              </label>
-            )}
-          </Group>
-        </>
-      );
+    case "fillet":
+    case "chamfer":
+    case "shell": {
+      const spec = dressupPM(app, pm);
+      title = spec.title;
+      icon = spec.icon;
+      body = spec.body;
       break;
     }
     case "refplane":
@@ -267,8 +189,7 @@ export function PropertyManager({ app, ctx }: { app: App; ctx: Ctx }) {
     case "loft":
     case "hole":
     case "draft":
-    case "rib":
-    case "shell": {
+    case "rib": {
       const spec = patternPM(app, pm)!;
       title = spec.title;
       icon = spec.icon;

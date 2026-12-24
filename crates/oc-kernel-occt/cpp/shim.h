@@ -87,11 +87,18 @@ OpOut sweep(const Tol &tol, rust::Slice<const RegionIn> regions, const WireIn &p
 OpOut loft(const Tol &tol, rust::Slice<const WireIn> sections, bool ruled);
 
 OpOut boolean(const Tol &tol, uint8_t op, const Body &target, const BodyList &tools);
-OpOut fillet(const Tol &tol, const Body &body, rust::Slice<const uint32_t> edges, rust::Slice<const double> r1,
-             rust::Slice<const double> r2);
+OpOut fillet(const Tol &tol, const Body &body, rust::Slice<const uint32_t> edges, rust::Slice<const uint32_t> ends,
+             rust::Slice<const double> radii);
+OpOut blend_faces(const Tol &tol, const Body &body, rust::Slice<const uint32_t> a, rust::Slice<const uint32_t> b,
+                  bool chamfer, rust::Slice<const double> v);
+OpOut full_round(const Tol &tol, const Body &body, rust::Slice<const uint32_t> side1,
+                 rust::Slice<const uint32_t> center, rust::Slice<const uint32_t> side2);
+OpOut chamfer_vertex(const Tol &tol, const Body &body, uint32_t vertex, rust::Slice<const uint32_t> edges,
+                     rust::Slice<const double> distances);
 OpOut chamfer(const Tol &tol, const Body &body, rust::Slice<const uint32_t> edges, rust::Slice<const uint8_t> kinds,
               rust::Slice<const double> d1, rust::Slice<const double> d2, rust::Slice<const uint32_t> faces);
-OpOut shell(const Tol &tol, const Body &body, rust::Slice<const uint32_t> faces, double offset);
+OpOut shell(const Tol &tol, const Body &body, rust::Slice<const uint32_t> open, double thickness, bool outward,
+            rust::Slice<const uint32_t> special, rust::Slice<const double> thick);
 OpOut draft(const Tol &tol, const Body &body, rust::Slice<const uint32_t> faces, rust::Slice<const double> plane,
             double angle);
 OpOut offset(const Tol &tol, const Body &body, double distance);

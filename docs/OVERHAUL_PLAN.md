@@ -146,6 +146,9 @@ As built (E6, section 8), where the table has no row:
 | `<fid>/mid/<loopKey>` | caps on the sketch plane of a two-direction extrude or revolve (they meet inside the body); direction 2 then ends in `start` | as for caps |
 | `<fid>/offset/<faceKey>` | shell: the wall a face gains on the other side of the material | hash of the face's name |
 | `<fid>/edge/<edgeKey>` | outward shell: rounded edge (the corner is `corner`) | hash of the edge's name |
+| `<fid>/blend/<faceKey>` | face fillet, Face Face chamfer (M5): one tag per face it touches, of both sets | hash of the face's name |
+| `<fid>/round/<faceKey>` | full round (M5) | hash of the center face's name |
+| `<fid>/corner/<vertexKey>` | Vertex chamfer (M5): the cut face | hash of the vertex's face names |
 | `<fid>/<wall\|cbore\|cboreFloor\|csk\|tip\|top>/<position>` | Hole Wizard faces | id of the position's sketch point |
 | `<fid>/side/<line>[.a\|.b]`, `<fid>/far/<line>` | rib: face along the sketch line, at its ends, and the far face | sketch line id |
 | `<fid>/side/<entity>~1\|~2\|~cap0\|~cap1` | Thin Feature walls: the two offset copies of an entity and the lines closing open ends | source entity id |
@@ -902,14 +905,15 @@ inside a track in order. Sizes as in section 6; an L package may be split when i
     (translate, rotate), Delete/Keep Body, Intersect.
   - Bodies have persistent names (section 3). Mass Properties and Measure work per body.
   - Checks: new corpus parts with goldens; a scenario.
-- [ ] **M5 (L) Fillets, chamfers and shell.**
-  - Full round, face (two face sets) and setback fillets.
-  - Chamfer Vertex, Offset Face and Face Face.
-  - Multi-thickness shell.
-  - Evidence-gated: what OCCT 8's fillet and offset algorithms do is measured on a torture
-    set first. What they can't do reliably is recorded with its alternative, not shipped
-    half-working.
-  - Checks: the torture set and corpus goldens.
+- [x] **M5a (L) Fillets, chamfers and shell.** Done (2026-12-24, section 8): face and full
+  round fillets, multiple radius, control points; chamfer Vertex, Offset Face and Face Face;
+  multi-thickness shell. Evidence-gated on a torture set (recorded in section 8).
+- [ ] **M5b (M) Setback fillets.** For later (owner, 2026-12-24), and only for corners of flat
+  faces. OCCT has no such operation; an n-sided filling meets the bar only on a box corner
+  with equal radii (section 8, M5a). Shown greyed until then.
+  - The corner patch where three fillets of flat faces meet, with a setback distance per edge.
+  - Checks: the patch tangent to its fillets and faces within a stated angle; the volume
+    against a finely sampled reference; the torture set.
 - [ ] **M6 (L; likely M6a curves and threads, M6b holes) Curves, threads and holes.**
   - Curves: Helix and Spiral (pitch, revolutions or height, taper, start angle,
     direction), Projected Curve, Split Line (projection, intersection), Composite Curve,
@@ -6361,3 +6365,138 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
     7. **What remains of Measure** (listed in the H1 entry). Recommendation: Measure in
        drawings with H2c, components' reference geometry with the next assembly package, the
        rest when asked for.
+- 2026-12-24 **M5a done: fillets, chamfers and shell.** Branch `claude/m5-fillets-shell-956046`.
+  - **Split.** The package is two sessions' work: M5a (this entry) is everything except setback
+    fillets, which are M5b. Multiple radius fillet and control points turned out cheap and are in
+    M5a.
+  - **Pass bar, set before building anything:** `BRepCheck` valid, one solid, volume within 1e-6
+    (relative) of the closed form (bounds where there is none), the expected number of faces.
+    Harness: `spikes/m5-fillets/` (`audit1` to `audit3`, OCCT 8.0.1 directly). `audit1` 61 of 87
+    cases passed, `audit2` 41 of 93, `audit3` (the shell as built) 36 of 36.
+  - **Torture results: the operations we had.**
+
+    | Case | OCCT 8.0.1 | Time |
+    |---|---|---|
+    | Corners of 2 or 3 different radii; concave meeting convex; variable meeting constant | right | 10-40 ms, variable 250 ms |
+    | Radius ≥ the step it runs along | clean error | |
+    | Cylinder rim up to r = R, pocket floors, rim larger than the fillet it meets, pipe tee r 1-3 | right | 10-40 ms |
+    | Stadium rim with r ≥ its end radius; boss 2 mm from the edge with r = 2 | invalid solid, already refused by our check | |
+    | A second radius on an edge of the same tangent chain | **the second radius is ignored without a word**; refused now when it differs | |
+    | Shell thinner than the fillets | right | ~20 ms |
+    | Shell as thick as a fillet's radius, or thicker | error; right now | ~60 ms |
+    | Block with every edge r = 2, open top, t = 1 | invalid; right now | ~65 ms |
+    | The same with t = 2 or 3 | **the part unchanged, reported as shelled: a silent wrong solid in 0.11.0**; right now | ~65 ms |
+    | Shell at a concave edge, outward shell | right with rounded joins (2699.92 mm³ where sharp corners give 2704): question 1 | |
+
+  - **Torture results: the new types.**
+
+    | Type | OCCT directly | Built on top | Ships |
+    |---|---|---|---|
+    | Face fillet, Face Face chamfer | no operation | remove what lies between the sets, then fillet or chamfer the edge: exact, 5-35 ms | yes |
+    | Full round | its fillet fails when two radii use up the face | tangent cylinder or torus as cutter or filler: exact, 10-20 ms | yes, for flat (also leaning), turned and grooved centres |
+    | Vertex chamfer | no operation | half-space cut: exact, 10-18 ms | yes, outer corners of three straight edges |
+    | Offset Face chamfer | no operation | two-distance chamfer from where the offset faces meet: exact | yes, symmetric |
+    | Multi-thickness shell | `SetOffsetOnFace` exact with the Intersection join, except tangent faces that differ | walls measured before the result is accepted | yes; tangent faces that differ are refused |
+    | Multiple radius, control points | exact; the law through control points overshoots (2, 5, 6 reached 6.6) | a monotone law, sampled 8 times between points | yes |
+    | Setback | no operation | `BRepOffsetAPI_MakeFilling`: works only on a box corner with equal radii (tolerance 7e-4 to 2.5e-3 mm, no closed form) | **no**, M5b; greyed |
+
+  - **What refuses, with a sentence on the feature:** a full round of slanted ends or a centre
+    that is neither flat nor coaxial; vertex chamfers at filleted, inner or curved corners or
+    longer than an edge; face sets that do not meet; shells whose walls would meet; tangent
+    faces with different thicknesses. Nothing returns a body it has not checked.
+  - **Built.** Kernel: `blend.cpp`, `round.cpp`, `shell.cpp`, `local.cpp`, `law.rs`,
+    `KernelError::Refused`. Document: optional fields only (`filletType`, `radii`, `variable`,
+    `set1`, `center`, `set2`; `distance3`, `vertex`; `thicknesses`), no schema change; the face
+    sets have fields of their own and `edges` stays empty, so an older engine fails instead of
+    filleting something else. Names: `blend`, `round`, `corner` (section 3.1). Patterns and
+    mirrors repeat the new types with their parents. Configurations and equations reach the new
+    dimensions (`radii.0`, `thicknesses.0.thickness`: paths through lists are new).
+  - **UI.** Type buttons at the top, a selection box per face set, Chamfer Method, Attached
+    Radii with callouts on the model, Set All, Multi-thickness Settings; labels checked against
+    the reference help. Not there yet and greyed: Asymmetric, Chord Width, Hold Line, conic and
+    curvature continuous profiles, Smooth / Straight transition, setback.
+  - **Fixed on the way.** While a fillet or chamfer previewed, a second edge was looked up by its
+    number on the preview in the model before it, so another edge could be taken; and editing a
+    fillet and clicking an edge dropped the ones it had. Picks are now references, found again
+    on the model shown.
+  - **Golden changed (its own commit).** The failure inventory's H10 and H11 (shells of filleted
+    blocks) were recorded as failing; both now build, checked against closed forms. No other
+    golden changed.
+  - **Edit tests.** `corpus/torture` TT9 to TT14 (upstream edits under each new type, closed
+    forms), run by `oc-graph`'s `blends` test natively and in WebAssembly; the TypeScript
+    oracle does not see them. The frozen engine refuses each new type on the feature
+    (`engine.test.ts`).
+  - **Known limits.** A full round of a disc's rim is two faces (the torus's own seam). An
+    instance of a face fillet on a large shared face needs one coplanar face there. Released
+    versions up to 0.11.0 ignore `thicknesses` and build such a shell with one thickness.
+  - **Checks.** All green at the end. `cargo test --workspace` 367 passed, 18 ignored; clippy
+    clean; typecheck; `npm test` 204; `npm run build`; `npm run test:wasm` 298 passed, 19
+    ignored; `web-engine.mjs`; `npm run build:web` (engine 24.1 MB). Desktop: smoke, corpus
+    (17 parts, no differences), picking, mass properties, configurations and the new
+    `native:fillets`. Browser (Edge, WebGPU): smoke with its fallbacks, corpus (no
+    differences), picking and `web:fillets`. Electron smoke. Not run: Firefox, the installer,
+    the relink kit.
+    Failures on the way: `oc-graph`'s `threads` test counts the edit tests, and needed 32 for
+    26; `fillets.js` failed twice because it read the preview before it was built (the script
+    was wrong, not the app); reading the code after that showed that a box selection without
+    Ctrl emptied a fillet's items, now fixed and in the scenario.
+  - **Deviations.** The PropertyManager controls change the feature directly, as in every
+    other PropertyManager; the commands are still Fillet, Chamfer and Shell. Unconfirmed
+    behaviour that shapes geometry (below) is marked 🔍 in `FEATURE_SPEC.md` and asked here
+    rather than made a system option: an option would make one file build differently on two
+    machines. `src/render/viewport.ts` and `src/app/app.ts` are over the module size already;
+    the new code went into `src/app/dressup.ts` and `src/ui/DressupPM.tsx`.
+  - **Questions for the owner** (each with a recommendation):
+    1. *Sharp or rounded joins in one-thickness shells.* At a concave outer edge, and at the
+       outer edges of an outward shell, the wall is rounded (as since the first version);
+       SOLIDWORKS appears to keep them sharp. Recommended: change to sharp once somebody has
+       checked in SOLIDWORKS; it changes existing parts and two goldens (H12, the corpus part
+       `shell-outward`). With Multi-thickness Faces the joins are sharp already.
+    2. *Setback fillets* (M5b). Recommended: later, for corners of flat faces only, or leave
+       them out if nobody misses them.
+    3. *Tangent faces with different shell thicknesses* are refused. Recommended: keep; a step
+       between them would have to be invented.
+    4. *A shell with no face removed* (closed and hollow) is in the reference help and not here;
+       the closed offset it needs is already built inside the shells thicker than a fillet, but
+       not offered or tested on its own. Recommended: add it as a small package.
+  - **Owner decisions (2026-12-24, "go with your recommendations on all four questions - do
+    exactly like solidworks where possible").** Done on the same branch:
+    1. *Sharp joins.* Walls now meet in sharp edges at concave edges and around outward shells.
+       The condition was a check against SOLIDWORKS, which this session could not make, so
+       the evidence is written: the manual of Parasolid, the kernel under SOLIDWORKS (v12, Hollowing
+       and Offsetting), has offset faces make new edges where they intersect, extends them
+       until they meet when offsetting outwards, and lists no rounding among its hollowing
+       options; the reference help's Shell Exceptions also trims neighbours to a new edge.
+       **Still worth one look in SOLIDWORKS** (a box, Shell outward, one face removed: are the
+       outer edges sharp?). The behaviour (1e2feac, 7daae36) and the expected values
+       (32cfe19) are separate commits.
+       - OCCT's Intersection join does this for flat and simple curved edges and fails on a
+         pipe tee, which the rounded join builds. There the closed offset is built rounded, its
+         rounding removed (defeaturing) and the openings cut through it; about 100-300 ms.
+       - Audit against the rounded join: 13 shapes, closed and with each flat face removed, both
+         directions, thickness 1, 2, 3 and 6 (616 shells). Nothing the rounded join built is
+         lost, 49 shells that failed now build, and no wall is thinner than before. Its first
+         run found a pipe tee opened at an end with walls of 2.5 and more: OCCT returned a
+         valid solid with the wrong inside (8038 instead of 7477 mm³), which the wall check
+         refused; it is now built and a test. A pipe cross needed adaptive integration in the
+         volume check, not a wider limit (standard integration is 6e-6 high there).
+       - Existing parts: such a shell changes shape when it rebuilds, and a reference to one of
+         its rounded faces is reported missing. All other shells build as before.
+       - Expected values: H12, H13 and `shell-outward` now come from closed forms (its native
+         hidden-line golden was recorded again; no other part in it changed). The frozen
+         engine's recorded files are unchanged: it still rounds these walls, so the Electron
+         app and the native apps differ there.
+    2. *Setback fillets*: later (M5b), corners of flat faces only.
+    3. *Tangent faces with different thicknesses*: still refused.
+    4. *Shell with no face removed*: built, inwards and outwards, also with Multi-thickness
+       Faces and over fillets the wall reaches; edit test TT15. If the faces to remove are lost
+       the feature fails, it does not close. The frozen engine refuses it on the feature.
+    - The wall check now also tests which way each wall faces: an offset turned inside out by
+      walls thicker than half the part is at the right distance, so distance alone cannot tell.
+    - Checks on the final code: cargo test --workspace 369 passed (18 ignored as before), clippy,
+      typecheck, vitest 205, engine crates on WebAssembly 300 (19 ignored), `web-engine`,
+      `build:web`; desktop `fillets` (with a closed and an outward shell), `smoke`, `corpus` (no
+      differences), `picking`; browser `fillets`, `smoke`, `corpus` (no differences), `picking`;
+      Electron smoke. Not run: Firefox, the installer, `web:relink`.
+      `web-check --no-build` reuses the site last copied to `target/web-check/dist`: build again
+      after an engine change, or it checks the old engine (it did here, once).

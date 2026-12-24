@@ -34,8 +34,9 @@ pub use history::{CapEnd, Fate, History, Image, Relation, Source};
 pub use hlr::{Curve2, EdgeClass, Hlr, HlrEdge, HlrItem, HlrSource, HlrView, P2};
 pub use mass::{InFrame, Inertial, Mat3, Principal};
 pub use spec::{
-    BooleanOp, ChamferEdge, ChamferSize, DraftSpec, FilletEdge, LoftSpec, MeshParams, PrismSpec, Primitive, Radius,
-    RevolveSpec, ShellSpec, SweepOrientation, SweepSpec, Taper,
+    BooleanOp, ChamferEdge, ChamferSize, DraftSpec, FaceBlendSize, FaceBlendSpec, FilletEdge, FullRoundSpec, LoftSpec,
+    MeshParams, PrismSpec, Primitive, Radius, RevolveSpec, ShellSpec, SweepOrientation, SweepSpec, Taper,
+    VertexChamferSpec,
 };
 pub use tolerance::Tolerances;
 pub use topo::{
@@ -92,6 +93,16 @@ pub trait Kernel {
     /// Fillets propagate along tangent edge chains, as in SOLIDWORKS.
     fn fillet(&self, body: &Self::Body, edges: &[FilletEdge]) -> KResult<Op<Self::Body>>;
     fn chamfer(&self, body: &Self::Body, edges: &[ChamferEdge]) -> KResult<Op<Self::Body>>;
+    /// A fillet or chamfer between two face sets that need not touch. History: the blend
+    /// face is generated from the faces of both sets it lies between; the faces it replaced
+    /// are deleted.
+    fn blend_faces(&self, body: &Self::Body, s: &FaceBlendSpec) -> KResult<Op<Self::Body>>;
+    /// History: the round faces are generated from the centre faces, which are deleted.
+    fn full_round(&self, body: &Self::Body, s: &FullRoundSpec) -> KResult<Op<Self::Body>>;
+    /// History: the chamfer face is generated from the vertex.
+    fn chamfer_vertex(&self, body: &Self::Body, s: &VertexChamferSpec) -> KResult<Op<Self::Body>>;
+    /// The result is checked beyond validity: every wall is the thickness it was asked for
+    /// (at sample points), and the part really was hollowed.
     fn shell(&self, body: &Self::Body, s: &ShellSpec) -> KResult<Op<Self::Body>>;
     fn draft(&self, body: &Self::Body, s: &DraftSpec) -> KResult<Op<Self::Body>>;
     /// Offset every face by `distance` (outwards if positive), rounding convex edges.

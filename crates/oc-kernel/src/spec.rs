@@ -2,7 +2,7 @@
 //! asks for), not an algorithm, so another kernel can satisfy it its own way.
 
 use crate::geom::{Axis, Plane, Profile, Wire, P3};
-use crate::topo::{EdgeId, FaceId};
+use crate::topo::{EdgeId, FaceId, VertexId};
 
 /// Simple solids, mostly for tests and tool bodies.
 #[derive(Clone, Debug, PartialEq)]
@@ -79,15 +79,19 @@ pub enum BooleanOp {
     Common,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Radius {
     Constant(f64),
     /// Varies linearly along the edge from its start to its end (SOLIDWORKS variable
     /// size fillet with two vertices).
     Linear(f64, f64),
+    /// Radii at positions along the edge (`(position, radius)`, position 0 at its start to 1
+    /// at its end, ascending, both ends included), changing smoothly between them and never beyond
+    /// them (SOLIDWORKS' variable size fillet with control points).
+    Points(Vec<(f64, f64)>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FilletEdge {
     pub edge: EdgeId,
     pub radius: Radius,
@@ -101,6 +105,11 @@ pub enum ChamferSize {
     Distances { d1: f64, d2: f64, face: FaceId },
     /// Distance on `face`, and the chamfer face at `angle` radians to `face`.
     DistanceAngle { distance: f64, angle: f64, face: FaceId },
+    /// SOLIDWORKS "Offset Face": the edge's two faces are offset by this distance into the
+    /// material (away from it at a concave edge); the chamfer runs between the feet of the
+    /// perpendiculars from where the offset faces meet. The feet must keep their distance to
+    /// the edge along it ([`crate::KernelError::Refused`] otherwise).
+    OffsetFace(f64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,11 +118,48 @@ pub struct ChamferEdge {
     pub size: ChamferSize,
 }
 
-/// Hollow a solid, removing `open` faces.
+/// A fillet or chamfer between two sets of faces (SOLIDWORKS Face Fillet, Face Face chamfer).
+/// The sets share edges, or are kept apart by a chamfer, a fillet or a step that the blend
+/// replaces.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FaceBlendSpec {
+    pub a: Vec<FaceId>,
+    pub b: Vec<FaceId>,
+    pub size: FaceBlendSize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FaceBlendSize {
+    Radius(f64),
+    /// `d1` measured on set `a`, `d2` on set `b`.
+    Chamfer { d1: f64, d2: f64 },
+}
+
+/// Replace the `center` faces by a rounding tangent to all three face sets (SOLIDWORKS Full
+/// Round Fillet); its radius follows from the faces.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FullRoundSpec {
+    pub side1: Vec<FaceId>,
+    pub center: Vec<FaceId>,
+    pub side2: Vec<FaceId>,
+}
+
+/// Cut a convex corner off by the plane through one point on each of its three edges
+/// (SOLIDWORKS Vertex chamfer), `distance` along the edge from the corner.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VertexChamferSpec {
+    pub vertex: VertexId,
+    pub distances: Vec<(EdgeId, f64)>,
+}
+
+/// Hollow a solid, removing `open` faces; with none it stays closed. Walls meet sharply at
+/// sharp edges, on both sides.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShellSpec {
     pub open: Vec<FaceId>,
     pub thickness: f64,
+    /// Faces whose wall has another thickness (SOLIDWORKS Multi-thickness Faces).
+    pub special: Vec<(FaceId, f64)>,
     /// `false`: the wall grows inwards (SOLIDWORKS default); `true`: outwards.
     pub outward: bool,
 }

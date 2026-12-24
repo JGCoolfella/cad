@@ -51,6 +51,7 @@ import { DOCUMENT_FIELDS, Documents, DocumentState, newPartDocument, partText, t
 import { TextHistory } from "./history";
 import { sketchesOf } from "../core/features";
 import { featureParams, setFeatureParam } from "../core/featureParams";
+import { activeBox, incomplete, isDressupPM, madeBy, pick as dressupPick, removeItem, selectionOf } from "./dressup";
 import { applyEquations } from "../core/equations";
 import {
   activatePart,
@@ -675,7 +676,9 @@ export class App {
     try {
       this.previewResult = await this.kernelRebuild(feats, pm.feature);
       const st = this.previewResult.statuses.find((s) => s.id === pm.feature.id);
-      if (this.isActive()) this.message = st?.error ? { text: st.error, kind: "error" } : null;
+      const todo = isDressupPM(pm) ? incomplete(pm) : null;
+      if (this.isActive()) this.message = todo ? { text: todo, kind: "info" } : st?.error ? { text: st.error, kind: "error" } : null;
+      this.highlightDressup();
     } catch (e) {
       if (this.isActive()) this.message = { text: (e as Error).message, kind: "error" };
     }
@@ -713,7 +716,8 @@ export class App {
       return;
     }
     if (this.isFieldPM()) {
-      if (item) this.pmPick(item);
+      // Shift and box selection add; what a fillet or chamfer has already stays.
+      if (item && !(mode === "add" && isDressupPM(this.pm) && this.isSelected(item))) this.pmPick(item);
       return;
     }
     if (this.pm?.kind === "section" && item) {
@@ -763,10 +767,55 @@ export class App {
     this.changed();
   }
 
+  /** Selects a row of a box, for its value or to remove it. */
+  pickRow(field: string, row: string) {
+    this.pmField = field;
+    this.pmRow = row;
+    this.changed();
+  }
+
+  /** Removes the current row of the active box (Delete). */
+  removePmRow() {
+    const pm = this.pm;
+    if (!isDressupPM(pm) || !/^\d+$/.test(this.pmRow)) return;
+    removeItem(pm, activeBox(pm, this.pmField).field, Number(this.pmRow));
+    this.pmRow = "";
+    this.dressupChanged();
+  }
+
+  /** After a change to the references of the Fillet, Chamfer or Shell PropertyManager. */
+  dressupChanged() {
+    this.highlightDressup();
+    this.schedulePreview();
+    this.changed();
+  }
+
+  /** Highlights what the open Fillet, Chamfer or Shell PropertyManager refers to on the model shown. */
+  private highlightDressup() {
+    const mesh = this.shownMesh();
+    if (mesh && isDressupPM(this.pm)) this.selection = selectionOf(this.pm, mesh);
+  }
+
+  /** What the active box takes, when it takes one kind only (picks look for nothing else). */
+  pickOnly(): "edge" | "face" | "vertex" | null {
+    const pm = this.pm;
+    if (!isDressupPM(pm)) return null;
+    const { takes } = activeBox(pm, this.pmField);
+    return takes.length === 1 ? takes[0] : null;
+  }
+
+  /** Can the open PropertyManager use this pick at all (hover shows only what it can)? */
+  pmTakes(item: SelItem): boolean {
+    const pm = this.pm;
+    if (!isDressupPM(pm)) return true;
+    const mesh = this.shownMesh();
+    return activeBox(pm, this.pmField).takes.includes(item.kind as "edge") && !!mesh && !madeBy(pm.feature.id, mesh, item);
+  }
+
   /** PropertyManagers whose selection boxes receive graphics and tree picks. */
   isFieldPM() {
     const k = this.pm?.kind;
-    return k === "linearPattern" || k === "circularPattern" || k === "mirror" || k === "shell" || k === "extrude" || k === "revolve" || k === "refplane" || k === "refaxis" || k === "refpoint" || k === "coordsys" || k === "sweep" || k === "loft" || k === "hole" || k === "draft";
+    return k === "linearPattern" || k === "circularPattern" || k === "mirror" || k === "fillet" || k === "chamfer" || k === "shell" || k === "extrude" || k === "revolve" || k === "refplane" || k === "refaxis" || k === "refpoint" || k === "coordsys" || k === "sweep" || k === "loft" || k === "hole" || k === "draft";
   }
 
   /** Instances to Skip: skip or restore a pattern instance by its preview key ("i,j" or "i"). */
@@ -852,6 +901,15 @@ export class App {
       if (i >= 0) this.selection.splice(i, 1);
       else this.selection.push(item);
     };
+    if (isDressupPM(pm)) {
+      const mesh = this.shownMesh();
+      const row = mesh ? dressupPick(pm, field, item, mesh, pm.editing ? null : (this.result?.mesh ?? null)) : null;
+      if (row === null) return;
+      this.pmField = activeBox(pm, field).field;
+      this.pmRow = row < 0 ? "" : pm.kind === "fillet" && pm.feature.radius2 !== undefined ? `${row}.start` : String(row);
+      this.dressupChanged();
+      return;
+    }
     if (pm.kind === "extrude" || pm.kind === "revolve") {
       const f = pm.feature;
       const fe = item.kind === "feature" ? this.featureById(item.id) : null;
@@ -959,15 +1017,7 @@ export class App {
       this.changed();
       return;
     }
-    if (pm.kind === "shell") {
-      const mesh = this.shownMesh();
-      if (item.kind !== "face" || !mesh) return;
-      const sig = mesh.faces[item.id].sig;
-      const i = pm.feature.faces.findIndex((x) => JSON.stringify(x) === JSON.stringify(sig));
-      if (i >= 0) pm.feature.faces.splice(i, 1);
-      else pm.feature.faces.push(sig);
-      mark();
-    } else if (field === "skip" && (pm.kind === "linearPattern" || pm.kind === "circularPattern")) {
+    if (field === "skip" && (pm.kind === "linearPattern" || pm.kind === "circularPattern")) {
       // Instances to Skip takes clicks on the instance dots only (handled by the viewport).
       return;
     } else if (field === "seeds" && (pm.kind === "linearPattern" || pm.kind === "circularPattern" || pm.kind === "mirror")) {
@@ -1049,23 +1099,14 @@ export class App {
     const mesh = this.result?.mesh;
     const faces = mesh ? this.selection.filter((s) => s.kind === "face").map((s) => mesh.faces[s.id as number].sig) : [];
     const feature: ShellFeature = { id: uid("f"), type: "shell", name: this.nextName("Shell"), thickness: 1, faces, outward: false };
-    this.pmField = "faces";
     this.openPM({ kind: "shell", feature, editing: false });
   }
 
-  /** PropertyManagers that collect selections (fillet edges, revolve axis...). */
+  /** PropertyManagers that take a selected sketch. */
   private onSelectionChanged() {
     const pm = this.pm;
     if (!pm || !("feature" in pm)) return;
-    const mesh = this.result?.mesh;
-    if (pm.kind === "fillet" && mesh) {
-      pm.feature.edges = this.selection.filter((s) => s.kind === "edge").map((s) => mesh.edges[s.id as number].sig);
-      pm.feature.faces = this.selection.filter((s) => s.kind === "face").map((s) => mesh.faces[s.id as number].sig);
-      this.schedulePreview();
-    } else if (pm.kind === "chamfer" && mesh) {
-      pm.feature.edges = this.selection.filter((s) => s.kind === "edge").map((s) => mesh.edges[s.id as number].sig);
-      this.schedulePreview();
-    } else if ((pm.kind === "extrude" || pm.kind === "revolve") && !pm.editing) {
+    if ((pm.kind === "extrude" || pm.kind === "revolve") && !pm.editing) {
       const sk = this.selection.find((s) => s.kind === "feature" && this.featureById(s.id)?.type === "sketch");
       if (sk && sk.kind === "feature" && sk.id !== pm.feature.sketchId) {
         pm.feature.sketchId = sk.id;
@@ -1457,6 +1498,11 @@ export class App {
     this.shownDims = [];
     this.pm = pm;
     this.previewResult = null;
+    if (isDressupPM(pm)) {
+      this.pmField = activeBox(pm, "").field;
+      this.pmRow = "";
+      this.highlightDressup();
+    }
     if ("feature" in pm) this.schedulePreview();
     this.changed();
   }
@@ -1484,7 +1530,7 @@ export class App {
       case "linearPattern": return (this.pmField = "seeds"), this.openPM({ kind: "linearPattern", feature, editing: true });
       case "circularPattern": return (this.pmField = "seeds"), this.openPM({ kind: "circularPattern", feature, editing: true });
       case "mirror": return (this.pmField = "seeds"), this.openPM({ kind: "mirror", feature, editing: true });
-      case "shell": return (this.pmField = "faces"), this.openPM({ kind: "shell", feature, editing: true });
+      case "shell": return this.openPM({ kind: "shell", feature, editing: true });
     }
   }
 

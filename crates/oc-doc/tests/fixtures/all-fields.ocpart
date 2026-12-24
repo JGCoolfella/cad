@@ -166,6 +166,25 @@
     { "id": "f9", "name": "Chamfer1", "type": "chamfer", "chamferType": "angleDistance", "distance": 1, "distance2": 2, "angle": 0.5, "flip": true, "edges": [] },
     { "id": "f9b", "name": "Chamfer2", "type": "chamfer", "chamferType": "distanceDistance", "distance": 1, "edges": [] },
     { "id": "f9c", "name": "Chamfer3", "type": "chamfer", "chamferType": "equal", "distance": 1, "edges": [] },
+    {
+      "id": "f9d", "name": "Fillet2", "type": "fillet", "radius": 1, "edges": [], "faces": [{ "surface": "PLANE", "center": [0, 0, 0], "normal": [0, 0, 1], "area": 2 }],
+      "radii": [null, 2.5], "variable": [null, { "start": 1, "end": 2, "points": [[0.25, 3], [0.5, 1.5]] }, { "start": 1, "end": 2 }]
+    },
+    {
+      "id": "f9e", "name": "Fillet3", "type": "fillet", "radius": 1, "edges": [], "faces": [], "filletType": "face",
+      "set1": [{ "surface": "PLANE", "center": [0, 0, 0], "normal": [0, 0, 1], "area": 3 }], "set2": [{ "surface": "PLANE", "center": [0, 1, 0], "normal": [0, 1, 0], "area": 3 }]
+    },
+    {
+      "id": "f9f", "name": "Fillet4", "type": "fillet", "radius": 0, "edges": [], "faces": [], "filletType": "fullRound",
+      "set1": [{ "surface": "PLANE", "center": [0, 0, 0], "normal": [0, 0, 1], "area": 4 }], "center": [{ "surface": "PLANE", "center": [0, 1, 0], "normal": [0, 1, 0], "area": 4 }],
+      "set2": [{ "surface": "PLANE", "center": [0, 0, 9], "normal": [0, 0, 1], "area": 4 }]
+    },
+    { "id": "f9g", "name": "Chamfer4", "type": "chamfer", "chamferType": "vertex", "distance": 1, "distance2": 2, "distance3": 3, "edges": [], "vertex": { "p": [1, 2, 3] } },
+    { "id": "f9h", "name": "Chamfer5", "type": "chamfer", "chamferType": "offsetFace", "distance": 1, "edges": [{ "curve": "LINE", "mid": [5, 0, 5], "a": [0, 0, 5], "b": [10, 0, 5], "length": 10 }] },
+    {
+      "id": "f9i", "name": "Chamfer6", "type": "chamfer", "chamferType": "faceFace", "distance": 1, "distance2": 2, "edges": [],
+      "set1": [{ "surface": "PLANE", "center": [0, 0, 0], "normal": [0, 0, 1], "area": 5 }], "set2": [{ "surface": "PLANE", "center": [0, 1, 0], "normal": [0, 1, 0], "area": 5 }]
+    },
     { "id": "f10", "name": "Axis1", "type": "refaxis", "refs": [{ "kind": "face", "sig": { "surface": "CYLINDRE", "center": [1, 2, 3], "normal": [0, 1, 0], "area": 31.4 } }] },
     { "id": "f11", "name": "Point1", "type": "refpoint", "refs": [], "xyz": [1, 2, 3] },
     { "id": "f12", "name": "Coordinate System1", "type": "coordsys", "origin": null, "xAxis": { "kind": "axis", "featureId": "f10" }, "yAxis": null },
@@ -197,6 +216,10 @@
     { "id": "f20c", "name": "Rib3", "type": "rib", "sketchId": "f1", "thickness": 2, "side": "side1", "direction": "parallel", "flip": false },
     { "id": "f21", "name": "Imported1", "type": "imported", "format": "step", "data": "ISO-10303-21;\nHEADER;\nENDSEC;\n" },
     { "id": "f22", "name": "Shell1", "type": "shell", "thickness": 1, "faces": [{ "surface": "PLANE", "center": [0, 0, 10], "normal": [0, 0, 1], "area": 400 }], "outward": true },
+    {
+      "id": "f22b", "name": "Shell2", "type": "shell", "thickness": 1, "faces": [], "outward": false,
+      "thicknesses": [{ "face": { "surface": "PLANE", "center": [0, 0, 0], "normal": [0, 0, -1], "area": 400 }, "thickness": 3 }]
+    },
     {
       "id": "f23", "name": "Extrude-Thin1", "type": "extrude", "cut": false, "sketchId": "f1", "reverse": false, "merge": true,
       "end1": { "type": "throughAll", "depth": 0 },

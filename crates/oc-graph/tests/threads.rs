@@ -55,7 +55,7 @@ fn fingerprints(threads: usize) -> Vec<(String, Vec<String>)> {
 fn same_names_and_geometry_with_any_thread_count() {
     let reference = fingerprints(1);
     let lines: usize = reference.iter().map(|(_, l)| l.len()).sum();
-    assert!(reference.len() == 26 && lines > 10_000, "{} documents, {lines} lines", reference.len());
+    assert!(reference.len() == 33 && lines > 10_000, "{} documents, {lines} lines", reference.len());
     for threads in [1, 4, 16, 0] {
         let again = fingerprints(threads);
         for ((name, a), (_, b)) in reference.iter().zip(&again) {

@@ -52,6 +52,8 @@ export class DocumentFields {
   pm: PMState | null = null;
   /** Active selection box of a field PropertyManager (patterns, mirror, shell). */
   pmField = "seeds";
+  /** Current row of the Fillet, Chamfer and Shell boxes: an item's index, or `<edge>.<radius>`. */
+  pmRow = "";
   /** Inline "Modify" dimension editor. */
   modify: { dimId: Id; x: number; y: number; isNew: boolean; target?: ModifyTarget } | null = null;
   /** Left pane tab: the FeatureManager or the ConfigurationManager (G1e). */

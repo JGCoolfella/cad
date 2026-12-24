@@ -73,7 +73,7 @@ pub fn parts() -> Vec<(String, Value, Value)> {
 }
 
 /// The final body the oracle expects, corrected as `oc-app`'s `smoke::check_corpus` corrects
-/// it (section 8, E5: `through-mid-dir2`), and the slack its rounding allows per value.
+/// it (section 8: E5 `through-mid-dir2`, M5 `shell-outward`), and the slack its rounding allows per value.
 pub fn expected(name: &str, oracle: &Value) -> Value {
     let last = oracle["steps"].as_array().unwrap().iter().rev().find(|s| s.get("body").is_some()).unwrap();
     let mut b = last["body"].clone();
@@ -87,6 +87,13 @@ pub fn expected(name: &str, oracle: &Value) -> Value {
         b["edges"] = json!(b["edges"].as_u64().unwrap() - 12);
         b["slack"]["volume"] = json!(b["slack"]["volume"].as_f64().unwrap() + 100.0 * 0.0005);
         b["slack"]["area"] = json!(b["slack"]["area"].as_f64().unwrap() + 40.0 * 0.0005);
+    }
+    if name == "shell-outward" {
+        // Sharp walls since M5 (owner decision): a cup of Ø23 x 21.5 around Ø20 x 20.
+        b["volume"] = json!(std::f64::consts::PI * (132.25 * 21.5 - 2000.0));
+        b["area"] = json!(std::f64::consts::PI * 1159.0);
+        b["faces"] = json!(5);
+        b["edges"] = json!(6);
     }
     b
 }

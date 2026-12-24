@@ -1,0 +1,214 @@
+{
+ "name": "TT12-radii-stay-on-their-edges",
+ "description": "Box with one fillet of three radii: 3 on one vertical edge, 5 on another, and radii along the opposite edges of the top. Then move the first edge past the other and make the box taller.",
+ "fixedBy": "M5",
+ "doc": {
+  "format": "opencad-part",
+  "version": 1,
+  "name": "TT12-radii-stay-on-their-edges",
+  "units": "MMGS",
+  "features": [
+   {
+    "id": "f1",
+    "name": "Sketch1",
+    "type": "sketch",
+    "plane": {
+     "kind": "std",
+     "plane": "front"
+    },
+    "sketch": {
+     "points": {
+      "origin": {
+       "id": "origin",
+       "x": 0,
+       "y": 0
+      },
+      "f1_p1": {
+       "id": "f1_p1",
+       "x": 0,
+       "y": 0
+      },
+      "f1_p2": {
+       "id": "f1_p2",
+       "x": 40,
+       "y": 0
+      },
+      "f1_p3": {
+       "id": "f1_p3",
+       "x": 40,
+       "y": 30
+      },
+      "f1_p4": {
+       "id": "f1_p4",
+       "x": 0,
+       "y": 30
+      }
+     },
+     "entities": {
+      "f1_l1": {
+       "id": "f1_l1",
+       "type": "line",
+       "p1": "f1_p1",
+       "p2": "f1_p2"
+      },
+      "f1_l2": {
+       "id": "f1_l2",
+       "type": "line",
+       "p1": "f1_p2",
+       "p2": "f1_p3"
+      },
+      "f1_l3": {
+       "id": "f1_l3",
+       "type": "line",
+       "p1": "f1_p3",
+       "p2": "f1_p4"
+      },
+      "f1_l4": {
+       "id": "f1_l4",
+       "type": "line",
+       "p1": "f1_p4",
+       "p2": "f1_p1"
+      }
+     },
+     "relations": {},
+     "dimensions": {},
+     "nextDim": 1
+    }
+   },
+   {
+    "type": "extrude",
+    "cut": false,
+    "sketchId": "f1",
+    "reverse": false,
+    "merge": true,
+    "end1": {
+     "type": "blind",
+     "depth": 20
+    },
+    "id": "f2",
+    "name": "Boss-Extrude1"
+   },
+   {
+    "type": "fillet",
+    "radius": 2,
+    "edges": [
+     {
+      "curve": "LINE",
+      "mid": [
+       40.0,
+       30.0,
+       10.0
+      ],
+      "a": [
+       40,
+       30,
+       0
+      ],
+      "b": [
+       40,
+       30,
+       20
+      ],
+      "length": 20.0
+     },
+     {
+      "curve": "LINE",
+      "mid": [
+       0.0,
+       0.0,
+       10.0
+      ],
+      "a": [
+       0,
+       0,
+       0
+      ],
+      "b": [
+       0,
+       0,
+       20
+      ],
+      "length": 20.0
+     },
+     {
+      "curve": "LINE",
+      "mid": [
+       0.0,
+       30.0,
+       10.0
+      ],
+      "a": [
+       0,
+       30,
+       20
+      ],
+      "b": [
+       0,
+       30,
+       0
+      ],
+      "length": 20.0
+     }
+    ],
+    "faces": [],
+    "radii": [
+     3,
+     5,
+     null
+    ],
+    "id": "f3",
+    "name": "Fillet1"
+   }
+  ],
+  "rollback": null
+ },
+ "edits": [
+  {
+   "op": "set",
+   "path": [
+    "features",
+    0,
+    "sketch",
+    "points",
+    "f1_p2",
+    "x"
+   ],
+   "value": 80
+  },
+  {
+   "op": "set",
+   "path": [
+    "features",
+    0,
+    "sketch",
+    "points",
+    "f1_p3",
+    "x"
+   ],
+   "value": 80
+  },
+  {
+   "op": "set",
+   "path": [
+    "features",
+    1,
+    "end1",
+    "depth"
+   ],
+   "value": 25
+  }
+ ],
+ "expect": {
+  "volume": 59796.12825522757,
+  "faces": 9,
+  "role": {
+   "f3": "fillet"
+  },
+  "radii": [
+   2,
+   3,
+   5
+  ]
+ },
+ "tsEngine": "cannot build"
+}

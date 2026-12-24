@@ -21,6 +21,7 @@
 //   node scripts/web-check.mjs assembly   npm run web:assembly  crates/oc-app/scripts/assembly.js
 //   node scripts/web-check.mjs configurations                   configurations.js
 //                                         npm run web:configurations
+//   node scripts/web-check.mjs fillets    npm run web:fillets   fillets.js
 //   node scripts/web-check.mjs drawing                          drawing.js
 //                                         npm run web:drawing
 //   node scripts/web-check.mjs tabs       npm run web:tabs      tabs.js: document tabs
@@ -318,6 +319,7 @@ const script = (n) => join(root, "crates", "oc-app", "scripts", n);
 const SCENARIOS = {
   assembly: { file: script("assembly.js"), seed: assemblyFiles },
   configurations: { file: script("configurations.js") },
+  fillets: { file: script("fillets.js") },
   massprops: { file: script("massprops.js"), seed: assemblyFiles },
   measure: { file: script("measure.js"), seed: assemblyFiles },
   drawing: { file: script("drawing.js"), seed: () => ["corpus/block-hole.ocpart"] },

@@ -18,13 +18,15 @@ mod convert;
 // exception (it is the FFI boundary, checked by cxx's static assertions).
 #[allow(unsafe_code)]
 mod ffi;
+mod law;
 
 use cxx::UniquePtr;
 use oc_kernel::validate as v;
 use oc_kernel::{
-    BBox, BooleanOp, ChamferEdge, ChamferSize, Check, Distance, DraftSpec, FilletEdge, Hlr, HlrItem, HlrView, KResult,
+    BBox, BooleanOp, ChamferEdge, ChamferSize, Check, Distance, DraftSpec, FaceBlendSize, FaceBlendSpec, FaceId, FilletEdge, FullRoundSpec, Hlr, HlrItem, HlrView, KResult,
     Kernel, KernelError, LoftSpec, MassProps, Mesh, MeshParams, Op, OpKind, Plane, PrismSpec, Primitive, Radius,
-    Region, RevolveSpec, Segment, ShellSpec, SweepOrientation, SweepSpec, Target, Tolerances, Topology, Transform, Wire,
+    Region, RevolveSpec, Segment, ShellSpec, SweepOrientation, SweepSpec, Target, Tolerances, Topology, Transform,
+    VertexChamferSpec, Wire,
 };
 
 /// OCCT version this crate was built against, and whether it is linked statically or as
@@ -87,6 +89,23 @@ fn op(kind: OpKind, r: Result<ffi::OpOut, cxx::Exception>) -> KResult<Op<Body>> 
     let body = Body::new(o.body);
     let count = if o.image_kind == 0 { body.counts[0] } else { body.counts[1] };
     Ok(Op { history: convert::history(&o.fates, o.image_kind, count), healed: o.healed, body })
+}
+
+/// A non-empty set of the body's faces.
+fn face_set(k: OpKind, body: &Body, faces: &[FaceId]) -> KResult<Vec<u32>> {
+    if faces.is_empty() {
+        return Err(KernelError::input(k, "a face set is empty"));
+    }
+    v::indices(k, "face", faces.iter().map(|f| f.0), body.face_count())?;
+    Ok(faces.iter().map(|f| f.0).collect())
+}
+
+fn disjoint(k: OpKind, sets: &[&Vec<u32>]) -> KResult<()> {
+    let shared = (0..sets.len()).any(|i| sets[i + 1..].iter().any(|s| s.iter().any(|f| sets[i].contains(f))));
+    if shared {
+        return Err(KernelError::Refused { op: k, reason: "A face can be in only one of the face sets".into() });
+    }
+    Ok(())
 }
 
 fn list(bodies: &[&Body]) -> UniquePtr<ffi::BodyList> {
@@ -211,19 +230,59 @@ impl Kernel for OcctKernel {
             return Err(KernelError::input(k, "no edges to fillet"));
         }
         self.edge_ids(k, body, edges.iter().map(|e| e.edge.0))?;
-        let (mut r1, mut r2) = (vec![], vec![]);
+        let (mut radii, mut ends) = (vec![], vec![]);
         for e in edges {
-            let (a, b) = match e.radius {
-                Radius::Constant(r) => (r, r),
-                Radius::Linear(a, b) => (a, b),
+            let points = match &e.radius {
+                Radius::Constant(r) => vec![(0.0, *r)],
+                Radius::Linear(a, b) => vec![(0.0, *a), (1.0, *b)],
+                Radius::Points(p) => p.clone(),
             };
-            v::positive(k, "fillet radius", a)?;
-            v::positive(k, "fillet radius", b)?;
-            r1.push(a);
-            r2.push(b);
+            let along = points.first().is_some_and(|p| p.0 == 0.0) && points.windows(2).all(|w| w[0].0 < w[1].0);
+            if !along || (points.len() > 1 && points[points.len() - 1].0 != 1.0) {
+                return Err(KernelError::input(k, "radii must run along the edge, from 0 to 1"));
+            }
+            for (_, r) in &points {
+                v::positive(k, "fillet radius", *r)?;
+            }
+            for (at, r) in law::eased(points) {
+                radii.extend([at, r]);
+            }
+            ends.push(radii.len() as u32 / 2);
         }
         let ids: Vec<u32> = edges.iter().map(|e| e.edge.0).collect();
-        op(k, ffi::fillet(&self.ffi_tol, body.raw(), &ids, &r1, &r2))
+        op(k, ffi::fillet(&self.ffi_tol, body.raw(), &ids, &ends, &radii))
+    }
+
+    fn blend_faces(&self, body: &Body, s: &FaceBlendSpec) -> KResult<Op<Body>> {
+        let (k, chamfer, size) = match s.size {
+            FaceBlendSize::Radius(r) => (OpKind::Fillet, false, vec![r]),
+            FaceBlendSize::Chamfer { d1, d2 } => (OpKind::Chamfer, true, vec![d1, d2]),
+        };
+        for x in &size {
+            v::positive(k, if chamfer { "chamfer distance" } else { "fillet radius" }, *x)?;
+        }
+        let (a, b) = (face_set(k, body, &s.a)?, face_set(k, body, &s.b)?);
+        disjoint(k, &[&a, &b])?;
+        op(k, ffi::blend_faces(&self.ffi_tol, body.raw(), &a, &b, chamfer, &size))
+    }
+
+    fn full_round(&self, body: &Body, s: &FullRoundSpec) -> KResult<Op<Body>> {
+        let k = OpKind::Fillet;
+        let (a, c, b) = (face_set(k, body, &s.side1)?, face_set(k, body, &s.center)?, face_set(k, body, &s.side2)?);
+        disjoint(k, &[&a, &c, &b])?;
+        op(k, ffi::full_round(&self.ffi_tol, body.raw(), &a, &c, &b))
+    }
+
+    fn chamfer_vertex(&self, body: &Body, s: &VertexChamferSpec) -> KResult<Op<Body>> {
+        let k = OpKind::Chamfer;
+        v::indices(k, "vertex", [s.vertex.0], body.vertex_count())?;
+        let edges: Vec<u32> = s.distances.iter().map(|d| d.0 .0).collect();
+        self.edge_ids(k, body, edges.iter().copied())?;
+        let distances: Vec<f64> = s.distances.iter().map(|d| d.1).collect();
+        for d in &distances {
+            v::positive(k, "chamfer distance", *d)?;
+        }
+        op(k, ffi::chamfer_vertex(&self.ffi_tol, body.raw(), s.vertex.0, &edges, &distances))
     }
 
     fn chamfer(&self, body: &Body, edges: &[ChamferEdge]) -> KResult<Op<Body>> {
@@ -244,12 +303,13 @@ impl Kernel for OcctKernel {
                     }
                     (2, distance, angle, face.0)
                 }
+                ChamferSize::OffsetFace(d) => (3, d, d, 0),
             };
             v::positive(k, "chamfer distance", a)?;
             if kind == 1 {
                 v::positive(k, "chamfer distance", b)?;
             }
-            if kind != 0 && f as usize >= body.face_count() {
+            if (kind == 1 || kind == 2) && f as usize >= body.face_count() {
                 return Err(KernelError::input(k, format!("face {f} does not exist")));
             }
             kinds.push(kind);
@@ -265,9 +325,16 @@ impl Kernel for OcctKernel {
         let k = OpKind::Shell;
         v::positive(k, "shell thickness", s.thickness)?;
         v::indices(k, "face", s.open.iter().map(|f| f.0), body.face_count())?;
-        let off = if s.outward { s.thickness } else { -s.thickness };
-        let faces: Vec<u32> = s.open.iter().map(|f| f.0).collect();
-        op(k, ffi::shell(&self.ffi_tol, body.raw(), &faces, off))
+        for (_, t) in &s.special {
+            v::positive(k, "shell thickness", *t)?;
+        }
+        let open: Vec<u32> = s.open.iter().map(|f| f.0).collect();
+        let special = if s.special.is_empty() { vec![] } else { face_set(k, body, &s.special.iter().map(|x| x.0).collect::<Vec<_>>())? };
+        if special.iter().any(|f| open.contains(f)) {
+            return Err(KernelError::Refused { op: k, reason: "A face to remove cannot also have its own thickness".into() });
+        }
+        let thick: Vec<f64> = s.special.iter().map(|x| x.1).collect();
+        op(k, ffi::shell(&self.ffi_tol, body.raw(), &open, s.thickness, s.outward, &special, &thick))
     }
 
     fn draft(&self, body: &Body, s: &DraftSpec) -> KResult<Op<Body>> {

@@ -45,6 +45,9 @@ pub enum KernelError {
     /// The kernel algorithm could not produce a result (a fillet larger than its faces
     /// allow, a shell whose offset surfaces collapse).
     Failed { op: OpKind, detail: String },
+    /// The request is outside what this kernel builds reliably, or cannot be met by any
+    /// geometry. `reason` is a sentence for the user (the feature shows it).
+    Refused { op: OpKind, reason: String },
     /// The kernel produced a result that is not a valid solid, and healing could not fix
     /// it without changing the part. The result is discarded.
     InvalidResult { op: OpKind, problems: Vec<String> },
@@ -59,6 +62,7 @@ impl KernelError {
         match self {
             KernelError::InvalidInput { op, .. }
             | KernelError::Failed { op, .. }
+            | KernelError::Refused { op, .. }
             | KernelError::InvalidResult { op, .. }
             | KernelError::Empty { op }
             | KernelError::Io { op, .. } => *op,
@@ -75,6 +79,7 @@ impl fmt::Display for KernelError {
         match self {
             KernelError::InvalidInput { op, detail } => write!(f, "{op}: invalid input: {detail}"),
             KernelError::Failed { op, detail } => write!(f, "{op}: failed: {detail}"),
+            KernelError::Refused { op, reason } => write!(f, "{op}: refused: {reason}"),
             KernelError::InvalidResult { op, problems } => {
                 write!(f, "{op}: produced an invalid solid ({})", problems.join(", "))
             }

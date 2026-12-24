@@ -26,7 +26,7 @@ fn bodies(k: &OcctKernel) -> Vec<(&'static str, Body)> {
     let b = k.fillet(&b, &rims).unwrap().body;
     out.push(("fillet", b.clone()));
     let bottom = face_where(&k.topology(&b).unwrap(), planar([0.0, 0.0, -1.0], 2, 0.0));
-    let b = k.shell(&b, &ShellSpec { open: vec![bottom], thickness: 0.5, outward: false }).unwrap().body;
+    let b = k.shell(&b, &ShellSpec { open: vec![bottom], thickness: 0.5, outward: false, special: vec![] }).unwrap().body;
     out.push(("shell", b.clone()));
     out.push(("mirror", k.transform(&b, &Transform::mirror(Plane { origin: [0.0; 3], normal: [0.0, 0.0, 1.0] })).unwrap().body));
     out.push(("sphere", k.primitive(&Primitive::Sphere { center: [1.0, 2.0, 3.0], radius: 7.0 }).unwrap().body));

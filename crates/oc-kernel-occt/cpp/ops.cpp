@@ -1,7 +1,7 @@
 // Operations on existing bodies: booleans, fillet, chamfer, shell, draft, offset,
 // transform, compound, section, heal. Inputs are never modified (non-destructive
 // booleans, no in-place edits).
-#include "oc-kernel-occt/cpp/internal.h"
+#include "oc-kernel-occt/cpp/local.h"
 
 #include <sstream>
 
@@ -14,7 +14,8 @@
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
-#include <BRepOffsetAPI_MakeThickSolid.hxx>
+#include <NCollection_Array1.hxx>
+#include <gp_Pnt2d.hxx>
 #include <Message_Report.hxx>
 #include <ShapeBuild_ReShape.hxx>
 #include <ShapeFix_Shape.hxx>
@@ -61,15 +62,35 @@ OpOut boolean(const Tol &tol, uint8_t kind, const Body &target, const BodyList &
   return finish(tol, op->Shape(), std::move(h), 0);
 }
 
-OpOut fillet(const Tol &tol, const Body &body, rust::Slice<const uint32_t> edges, rust::Slice<const double> r1,
-             rust::Slice<const double> r2) {
+OpOut fillet(const Tol &tol, const Body &body, rust::Slice<const uint32_t> edges, rust::Slice<const uint32_t> ends,
+             rust::Slice<const double> radii) {
   if (edges.empty()) fail("input", "no edges to fillet");
-  if (r1.size() != edges.size() || r2.size() != edges.size()) fail("input", "one radius pair per edge");
+  if (ends.size() != edges.size() || radii.size() != 2 * static_cast<size_t>(ends[ends.size() - 1]))
+    fail("input", "radii do not match the edges");
   BRepFilletAPI_MakeFillet mk(body.s, ChFi3d_Rational);
   for (size_t i = 0; i < edges.size(); ++i) {
     const TopoDS_Edge &e = edge_at(body, edges[i]);
-    if (r1[i] == r2[i]) mk.Add(r1[i], e);
-    else mk.Add(r1[i], r2[i], e);
+    const size_t from = i ? ends[i - 1] : 0, n = ends[i] - from;
+    // An edge already in a tangent chain takes the chain's radius; OCCT ignores another one.
+    if (const int c = mk.Contour(e)) {
+      size_t k = 0;
+      while (mk.Contour(edge_at(body, edges[k])) != c) ++k;
+      const size_t f0 = k ? ends[k - 1] : 0;
+      bool same = ends[k] - f0 == n;
+      for (size_t x = 0; same && x < 2 * n; ++x) same = radii[2 * f0 + x] == radii[2 * from + x];
+      if (!same) fail("refused", "Edges that run smoothly into each other must have the same radius");
+      continue;
+    }
+    const double r1 = radii[2 * from + 1], r2 = radii[2 * (from + n) - 1];
+    if (n <= 2) {
+      if (r1 == r2) mk.Add(r1, e);
+      else mk.Add(r1, r2, e);
+      continue;
+    }
+    // Positions are relative to the edge as stored: from its start (as `topology` reports it).
+    NCollection_Array1<gp_Pnt2d> law(1, static_cast<int>(n));
+    for (size_t k = 0; k < n; ++k) law(static_cast<int>(k) + 1) = gp_Pnt2d(radii[2 * (from + k)], radii[2 * (from + k) + 1]);
+    mk.Add(law, e);
   }
   mk.Build();
   if (!mk.IsDone()) {
@@ -97,6 +118,10 @@ OpOut chamfer(const Tol &tol, const Body &body, rust::Slice<const uint32_t> edge
       mk.Add(d1[i], e);
       continue;
     }
+    if (kinds[i] == 3) {
+      if (mk.Contour(e) == 0) add_offset_face(mk, ef, e, d1[i]);
+      continue;
+    }
     const TopoDS_Face &f = face_at(body, faces[i]);
     bool adjacent = false;
     if (const ShapeList *adj = ef.Seek(e))
@@ -107,22 +132,6 @@ OpOut chamfer(const Tol &tol, const Body &body, rust::Slice<const uint32_t> edge
   }
   mk.Build();
   if (!mk.IsDone()) fail("failed", "the chamfer could not be built");
-  Hist h;
-  record_body(mk, body, 0, h);
-  return finish(tol, mk.Shape(), std::move(h), 0);
-}
-
-static ShapeList face_list(const Body &body, rust::Slice<const uint32_t> faces) {
-  ShapeList out;
-  for (uint32_t f : faces) out.Append(face_at(body, f));
-  return out;
-}
-
-OpOut shell(const Tol &tol, const Body &body, rust::Slice<const uint32_t> faces, double off) {
-  BRepOffsetAPI_MakeThickSolid mk;
-  mk.MakeThickSolidByJoin(body.s, face_list(body, faces), off, tol.offset, BRepOffset_Skin, false, false, GeomAbs_Arc,
-                          false);
-  if (!mk.IsDone()) fail("failed", "the shell could not be built (offset error " + std::to_string(mk.MakeOffset().Error()) + ")");
   Hist h;
   record_body(mk, body, 0, h);
   return finish(tol, mk.Shape(), std::move(h), 0);

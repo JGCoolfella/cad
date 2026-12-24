@@ -288,26 +288,59 @@ export interface RevolveFeature extends FeatureBase {
   contours?: Vec2[];
 }
 
+/** Radii along one edge of a Variable Size Fillet, from the `a` to the `b` end of its reference. */
+export interface EdgeRadii {
+  start: number;
+  end: number;
+  /** Control points: position along the edge (between 0 and 1) and radius, ascending. */
+  points?: [number, number][];
+}
+
+/**
+ * Fillet. The face sets of a face fillet and a full round are in fields of their own, and
+ * `edges` and `faces` stay empty: an engine that does not know them fails instead of
+ * filleting something else.
+ */
 export interface FilletFeature extends FeatureBase {
   type: "fillet";
+  /** Absent: a constant, multi radius or variable size fillet of `edges` and `faces`. */
+  filletType?: "face" | "fullRound";
+  /** Not used by a full round. */
   radius: number;
   /** Variable Size Fillet: radius at the end of each edge (start = radius). */
   radius2?: number;
+  /** Multi Radius Fillet: radius of each item of `edges`, then of `faces` (null: `radius`). */
+  radii?: (number | null)[];
+  /** Variable Size Fillet: radii of each item of `edges` (null: `radius` to `radius2`). */
+  variable?: (EdgeRadii | null)[];
   edges: EdgeSig[];
   faces: FaceSig[];
+  /** Face Set 1 (face fillet), Side Face Set 1 (full round). */
+  set1?: FaceSig[];
+  /** Center Face Set (full round). */
+  center?: FaceSig[];
+  set2?: FaceSig[];
 }
 
 export interface ChamferFeature extends FeatureBase {
   type: "chamfer";
   /** Chamfer type (Equal distance is Distance-Distance with "Equal distance" on). */
-  chamferType?: "equal" | "distanceDistance" | "angleDistance";
+  chamferType?: "equal" | "distanceDistance" | "angleDistance" | "vertex" | "offsetFace" | "faceFace";
   distance: number;
   distance2?: number;
+  /** Vertex: distances along the three edges, in the order of their names (absent: `distance`). */
+  distance3?: number;
   /** Angle-Distance: angle in radians. */
   angle?: number;
   /** Measure the first distance on the other face of each edge. */
   flip?: boolean;
+  /** Empty for the vertex and Face Face types. */
   edges: EdgeSig[];
+  /** Vertex: the corner to cut off. */
+  vertex?: { p: Vec3; name?: VertexName } | null;
+  /** Face Face: the faces `distance` is measured on, and those `distance2` is. */
+  set1?: FaceSig[];
+  set2?: FaceSig[];
 }
 
 export interface RefPlaneFeature extends FeatureBase {
@@ -482,6 +515,8 @@ export interface ShellFeature extends FeatureBase {
   /** Faces removed (open faces). */
   faces: FaceSig[];
   outward: boolean;
+  /** Multi-thickness Faces: walls that differ from `thickness`. */
+  thicknesses?: { face: FaceSig; thickness: number }[];
 }
 
 export type Feature =

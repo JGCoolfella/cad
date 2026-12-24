@@ -1,0 +1,57 @@
+// M5 audit, part 1: today's operations on the cases that commonly fail.
+#include "common.h"
+static double rr(double a, double b, double R) { return a * b - (4 - PI) * R * R; }
+static double rp(double a, double b, double R) { return 2 * (a + b) - 2 * (4 - PI) * R; }
+static double ring(double P, double c, double r) { return P * r * r * (1 - PI / 4) - c * r * r * r * (5.0 / 3 - PI / 2); } // removed by rounding the rim of an outline of perimeter P (c = pi smooth, 4 mitred rectangle)
+static double tub(double a, double b, double H, double R, double r) { return rr(a, b, R) * H - ring(rp(a, b, R), PI, r); }
+static S vert(const S &b, double H, double r) { return fillet(b, edges(b, [&](const gp_Pnt &p) { return eq(p.Z(), H / 2); }, true), r); }
+static S shell(const S &s, std::vector<TopoDS_Face> open, double t, GeomAbs_JoinType j = GeomAbs_Arc, bool inter = false) {
+  BRepOffsetAPI_MakeThickSolid mk; ShapeList: ; NCollection_List<TopoDS_Shape> l; for (auto &f : open) l.Append(f);
+  mk.MakeThickSolidByJoin(s, l, t, 1e-3, BRepOffset_Skin, inter, false, j, false); if (!mk.IsDone()) die("offset error " + std::to_string(mk.MakeOffset().Error())); return mk.Shape(); }
+static TopoDS_Face topf(const S &s, double z) { return face(s, [&](const gp_Pnt &p) { return eq(p.Z(), z); }, GeomAbs_Plane); }
+// Tool removing what a radius-r fillet removes along the edge x = X, z = H (y from y0 to y1): independent construction.
+static S corner_tool_y(double X, double H, double r, double y0, double y1) {
+  S f = wireface({ln({X - r, y0, H}, {X + 1, y0, H}), ln({X + 1, y0, H}, {X + 1, y0, H + 1}), ln({X + 1, y0, H + 1}, {X - r, y0, H + 1}), ln({X - r, y0, H + 1}, {X - r, y0, H})});
+  (void)f; S blk = boxat(X - r, y0, H - r, r + 1, y1 - y0, r + 1); S c = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(X - r, y0 - 1, H - r), gp_Dir(0, 1, 0)), r, y1 - y0 + 2).Shape(); return cut(blk, c); }
+static S corner_tool_x(double Y, double H, double r, double x0, double x1) { S blk = boxat(x0, Y - r, H - r, x1 - x0, r + 1, r + 1); S c = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x0 - 1, Y - r, H - r), gp_Dir(1, 0, 0)), r, x1 - x0 + 2).Shape(); return cut(blk, c); }
+int main() {
+  const double k = 1 - PI / 4;
+  // ---- corners
+  auto cornerE = [](const S &b, double r1, double r2, double r3) { std::vector<ER> l; for (auto &e : edges(b, [](const gp_Pnt &p) { return eq(p.X(), 30) + eq(p.Y(), 30) + eq(p.Z(), 30) == 2; })) { gp_Pnt m = mid(e); double r = !eq(m.X(), 30) ? r1 : !eq(m.Y(), 30) ? r2 : r3; if (r > 0) l.push_back({e, r, r}); } return l; };
+  { double v = vol(cut(cut(box(30, 30, 30), corner_tool_x(30, 30, 5, -1, 31)), corner_tool_y(30, 30, 2, -1, 31)));
+    run("T01 corner 2 edges r5 r2", "today", v, v, 8, [&] { S b = box(30, 30, 30); return fillet(b, cornerE(b, 5, 2, 0)); }); }
+  auto bounds3 = [&](double a, double b, double c) { double sum = k * 30 * (a * a + b * b + c * c); double m = std::max({a, b, c}); return std::pair<double, double>(27000 - sum, 27000 - sum + 3 * m * m * m); };
+  for (auto t : std::vector<std::array<double, 3>>{{5, 4, 3}, {5, 5, 2}, {2, 2, 5}, {8, 3, 1}, {1, 10, 10}, {6, 3, 6}}) { auto b3 = bounds3(t[0], t[1], t[2]); char n[64]; snprintf(n, 64, "T02 corner 3 edges r%g r%g r%g", t[0], t[1], t[2]);
+    run(n, "today", b3.first, b3.second, 0, [&] { S b = box(30, 30, 30); return fillet(b, cornerE(b, t[0], t[1], t[2])); }); }
+  { // L: concave r3 meets two convex r1.5 (mixed)
+    auto L = [] { return prism(poly({{0,0,0},{30,0,0},{30,10,0},{10,10,0},{10,30,0},{0,30,0}}), {0,0,20}); };
+    double V = vol(L());
+    for (auto t : std::vector<std::array<double, 2>>{{3, 1.5}, {1.5, 3}, {2, 2}}) { char n[64]; snprintf(n, 64, "T03 concave r%g, convex r%g", t[0], t[1]); double conc = k * t[0] * t[0] * 20, conv = k * t[1] * t[1] * 40;
+      run(n, "today", V + conc - conv - 15, V + conc - conv + 15, 0, [&] { S b = L(); std::vector<ER> l; for (auto &e : edges(b, [](const gp_Pnt &p) { return eq(p.X(), 10) && eq(p.Y(), 10); })) l.push_back({e, t[0], t[0]});
+        for (auto &e : edges(b, [](const gp_Pnt &p) { return eq(p.Z(), 20) && ((eq(p.Y(), 10) && eq(p.X(), 20)) || (eq(p.X(), 10) && eq(p.Y(), 20))); })) l.push_back({e, t[1], t[1]}); return fillet(b, l); }); } }
+  { S b0 = box(40, 30, 20); // variable meeting constant
+    run("T04 variable 2-5 meets constant 3", "today", 24000 - k * (40 * 25 + 30 * 9) - 40, 24000 - k * 40 * 13 + 40, 0, [&] { std::vector<ER> l; for (auto &e : edges(b0, [](const gp_Pnt &p) { return eq(p.Z(), 20) && eq(p.Y(), 30); })) l.push_back({e, 2, 5}); for (auto &e : edges(b0, [](const gp_Pnt &p) { return eq(p.Z(), 20) && eq(p.X(), 40); })) l.push_back({e, 3, 3}); return fillet(b0, l); }); }
+  // ---- consuming faces
+  { auto step = [](double h) { return prism(poly({{0,0,0},{40,0,0},{40,0,10},{20,0,10},{20,0,10 + h},{0,0,10 + h}}), {0,30,0}); };
+    for (double h : {2.0, 3.0}) for (double r : {1.0, 1.99, 2.0, 2.5, 3.0, 4.0}) { char n[64]; snprintf(n, 64, "T05 step %g, concave r%g", h, r); double a = r <= h ? k * r * r : 0; // r > h: ball touches the top edge line
+      if (r > h) { double x = std::sqrt(r * r - (r - h) * (r - h)); double th = std::acos((r - h) / r); a = x * h - (r * r * th / 2 - 0) + 0; a = x * r - x * (r - h) / 2 - r * r * th / 2 - 0; a = a - 0; }
+      double V = 40 * 10 * 30 + 20 * h * 30 + a * 30; if (r > h) { run(n, "today", V - 40, V + 40, 0, [&] { S s = step(h); return fillet(s, edges(s, [&](const gp_Pnt &p) { return eq(p.X(), 20) && eq(p.Z(), 10); }), r); }); } else run(n, "today", V, V, 0, [&] { S s = step(h); return fillet(s, edges(s, [&](const gp_Pnt &p) { return eq(p.X(), 20) && eq(p.Z(), 10); }), r); }); }
+    for (double r : {1.0, 1.99, 2.0, 2.5}) { char n[64]; snprintf(n, 64, "T06 step 2, convex r%g", r); double V = 13200 - k * r * r * 30; run(n, "today", r <= 2 ? V : V - 40, r <= 2 ? V : 13200, 0, [&] { S s = step(2); return fillet(s, edges(s, [&](const gp_Pnt &p) { return eq(p.X(), 20) && eq(p.Z(), 12); }), r); }); } }
+  for (double r : {5.0, 9.0, 9.99, 10.0}) { char n[64]; snprintf(n, 64, "T07 cylinder R10 rim r%g", r); double V = PI * 100 * 20 - ring(2 * PI * 10, PI, r); run(n, "today", V, V, 0, [&] { S c = cyl(0, 0, 0, 10, 20); return fillet(c, edges(c, [](const gp_Pnt &p) { return eq(p.Z(), 20); }), r); }); }
+  // ---- tangent chains
+  for (double r : {2.0, 5.0, 7.9, 8.0, 9.0}) { char n[64]; snprintf(n, 64, "T08 stadium R8 rim r%g", r); double A = 40 * 16 + PI * 64, Pm = 80 + 16 * PI, V = A * 10 - ring(Pm, PI, r); if (r > 8) V = 0; run(n, "today", V, V, 0, [&] { S s = prism(stadium(20, 8, 0), {0, 0, 10}); return fillet(s, {edges(s, [](const gp_Pnt &p) { return eq(p.Z(), 10) && eq(std::abs(p.Y()), 8); })[0]}, r); }); }
+  for (double R : {3.0, 6.0}) for (double r : {1.0, 2.9, 3.0, 4.0, 6.0}) { char n[64]; snprintf(n, 64, "T09 vert R%g then rim r%g", R, r); double V = tub(40, 30, 20, R, r); bool over = r > R; run(n, "today", over ? V - 60 : V, over ? V + 60 : V, 0, [&] { S s = vert(box(40, 30, 20), 20, R); return fillet(s, {edges(s, [](const gp_Pnt &p) { return eq(p.Z(), 20) && eq(p.Y(), 0); })[0]}, r); }); }
+  for (double r : {1.0, 3.0}) { char n[64]; snprintf(n, 64, "T10 pocket floor r%g (corner R3)", r); double cav = tub(30, 20, 10, 3, r); run(n, "today", 24000 - cav, 24000 - cav, 0, [&] { S t = boxat(5, 5, 10, 30, 20, 20); t = fillet(t, edges(t, [](const gp_Pnt &p) { return eq(p.Z(), 20); }, true), 3); S s = cut(box(40, 30, 20), t); return fillet(s, {edges(s, [](const gp_Pnt &p) { return eq(p.Z(), 10) && eq(p.Y(), 5); })[0]}, r); }); }
+  // ---- curved intersections
+  for (double r : {1.0, 2.0, 3.0}) { char n[64]; snprintf(n, 64, "T11 pipe tee R10/R6 r%g", r); S a = cyl(0, 0, -30, 10, 60), b = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)), 6, 40).Shape(); S f = fuse(a, b); double V = vol(f), L = 2 * PI * 6 * 1.2; run(n, "today", V + 0.3 * L * k * r * r, V + 2.5 * L * k * r * r, 0, [&] { return fillet(f, edges(f, [](const gp_Pnt &p) { return p.X() > 5 && p.X() < 10.001 && std::abs(p.Z()) < 6.1 && gp_Pnt(p.X(), 0, 0).Distance(gp_Pnt(p.X(), p.Y(), p.Z())) > 5.9; }), r); }); }
+  for (double r : {1.0, 2.0, 3.0}) { char n[64]; snprintf(n, 64, "T12 boss 2 from plate edge r%g", r); S f = fuse(box(40, 40, 10), cyl(10, 20, 10, 8, 10)); double V = 16000 + PI * 640; double d = r * (10 - 3 * PI) / (3 * (4 - PI)), full = 2 * PI * (8 + d) * r * r * k; run(n, "today", r <= 2 ? V + full : V + full * 0.8, r <= 2 ? V + full : V + full, 0, [&] { return fillet(f, edges(f, [](const gp_Pnt &p) { return eq(p.Z(), 10) && std::abs(gp_Pnt(10, 20, 10).Distance(p) - 8) < 1e-6; }), r); }); }
+  // ---- shell after fillets
+  for (double R : {2.0, 3.0}) for (double t : {1.0, 0.9 * R, 0.999 * R, R, 1.001 * R, 1.2 * R}) { char n[64]; snprintf(n, 64, "T13 vert R%g, shell %g", R, t); double A = rr(40, 30, R) * 20, in = (t < R ? rr(40 - 2 * t, 30 - 2 * t, R - t) : (40 - 2 * t) * (30 - 2 * t)) * (20 - t); run(n, "today", A - in, A - in, 0, [&] { S s = vert(box(40, 30, 20), 20, R); return shell(s, {topf(s, 20)}, -t); }); }
+  for (double R : {2.0, 3.0}) for (double t : {1.0, 0.999 * R, R, 1.2 * R}) { char n[64]; snprintf(n, 64, "T14 vert+floor R%g, shell %g", R, t); double in = t < R ? tub(40 - 2 * t, 30 - 2 * t, 20 - t, R - t, R - t) : (40 - 2 * t) * (30 - 2 * t) * (20 - t); double V = tub(40, 30, 20, R, R) - in; run(n, "today", V, V, 0, [&] { S s = vert(box(40, 30, 20), 20, R); s = fillet(s, {edges(s, [](const gp_Pnt &p) { return eq(p.Z(), 0) && eq(p.Y(), 0); })[0]}, R); return shell(s, {topf(s, 20)}, -t); }); }
+  { double R = 5, r = 2; for (double t : {1.0, 1.999, 2.0, 3.0}) { char n[64]; snprintf(n, 64, "T15 vert R5 floor r2, shell %g", t); double in = t < r ? tub(40 - 2 * t, 30 - 2 * t, 20 - t, R - t, r - t) : rr(40 - 2 * t, 30 - 2 * t, R - t) * (20 - t); double V = tub(40, 30, 20, R, r) - in; run(n, "today", V, V, 0, [&] { S s = vert(box(40, 30, 20), 20, R); s = fillet(s, {edges(s, [](const gp_Pnt &p) { return eq(p.Z(), 0) && eq(p.Y(), 0); })[0]}, r); return shell(s, {topf(s, 20)}, -t); }); } }
+  for (double t : {1.0, 2.0, 3.0}) { char n[64]; snprintf(n, 64, "T16 all edges r2 open top, shell %g", t); run(n, "today", 100, 24000, 0, [&] { S s = box(40, 30, 20); s = fillet(s, edges(s, [](const gp_Pnt &) { return true; }), 2); return shell(s, {topf(s, 20)}, -t); }); }
+  { for (double t : {1.0, 2.0}) { char n[64]; snprintf(n, 64, "T17 box with concave L, shell %g", t); auto L = prism(poly({{0,0,0},{30,0,0},{30,10,0},{10,10,0},{10,30,0},{0,30,0}}), {0,0,20}); double in = (vol(L) / 20 - 120 * t + 4 * t * t) * (20 - t); double V = vol(L) - in; run(n, "today", V, V, 0, [&] { return shell(L, {topf(L, 20)}, -t); }); 
+      snprintf(n, 64, "T18 L, concave fillet r2, shell %g", t); double A = 500 + k * 4, Pm = 120 - 4 + PI, inA = A - Pm * t + (5 - PI / 4) * t * t - PI / 4 * 0; inA = 500 - 120 * t + 4 * t * t + k * (2 + t) * (2 + t); V = A * 20 - inA * (20 - t); run(n, "today", V, V, 0, [&] { S s = fillet(L, edges(L, [](const gp_Pnt &p) { return eq(p.X(), 10) && eq(p.Y(), 10); }), 2); return shell(s, {topf(s, 20)}, -t); }); } }
+  { for (double t : {1.0, 2.0}) { char n[64]; snprintf(n, 64, "T19 box with through hole, shell %g", t); S s = cut(box(40, 30, 20), cyl(20, 15, -1, 5, 30)); double V = 24000 - PI * 25 * 20 - ((40 - 2 * t) * (30 - 2 * t) - PI * (5 + t) * (5 + t)) * (20 - t); run(n, "today", V, V, 0, [&] { return shell(s, {topf(s, 20)}, -t); }); } }
+  int ok = 0; for (auto &r : rows) ok += r.ok; printf("%d of %d pass\n", ok, (int)rows.size());
+}

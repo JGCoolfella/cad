@@ -49,11 +49,13 @@ impl From<String> for FeatureError {
 
 impl From<KernelError> for FeatureError {
     fn from(e: KernelError) -> Self {
-        let message = match e {
-            KernelError::InvalidResult { .. } => INVALID,
-            _ => FAILED,
+        let message = match &e {
+            KernelError::InvalidResult { .. } => INVALID.into(),
+            // The kernel's own sentence for the user.
+            KernelError::Refused { reason, .. } => reason.clone(),
+            _ => FAILED.into(),
         };
-        FeatureError { message: message.into(), detail: Some(e.to_string()) }
+        FeatureError { message, detail: Some(e.to_string()) }
     }
 }
 
@@ -127,7 +129,12 @@ pub enum DressKind {
 pub struct Dressup {
     pub kind: DressKind,
     pub edges: Vec<EdgeSig>,
+    /// As applied, a fillet's radii for each of `edges`, from its `a` to its `b` end.
+    pub radii: Vec<oc_doc::EdgeRadii>,
     pub faces: Vec<FaceSig>,
+    /// The face sets of a face fillet or Face Face chamfer (1, 2) or a full round (1,
+    /// centre, 2).
+    pub sets: Vec<Vec<FaceSig>>,
     /// A pattern instance: `edges` and `faces` are positions computed by the pattern, not
     /// stored references, and its edges must exist exactly where the transform puts them.
     pub exact: bool,

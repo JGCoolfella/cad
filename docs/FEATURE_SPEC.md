@@ -259,14 +259,18 @@ and hands-on knowledge. Items marked 🔍 were not confirmed in the official doc
 | Extrude: Up To Next/Vertex/Surface/Body, Offset From Surface, Through All - Both, From (surface/offset), Draft (outward), Thin (one/mid/two-direction), Selected contours | 🟡 | 🔍 Up To Next uses faces parallel to the sketch. Up To Body has no body selection and behaves as Through All (it passes through and out of the body; SOLIDWORKS stops at the selected body). |
 | Extruded Cut (defaults into material; Through All) | ✅ | Flip side to cut pending. |
 | Revolved Boss/Cut: axis from sketch line, edge or reference axis; Blind, Mid Plane, Direction 2; Thin Feature; Selected Contours | ✅ | Up To Vertex/Surface pending. |
-| Fillet: constant radius on edges / faces; variable size (start/end radius) | ✅ | Face, full round, setback pending. |
-| Chamfer: Angle Distance (default), Distance Distance, Equal distance, Flip direction | ✅ | Vertex, Offset Face, Face Face pending. |
+| Fillet: constant radius on edges / faces; variable size (start/end radius) | ✅ | |
+| Fillet: Multiple radius fillet; variable size with a radius at each end of every edge and control points (Number of Instances, Location) | ✅ | Desktop and browser (M5). Edges that run smoothly into each other share one radius: a second, different one is an error. With control points the radius changes smoothly and stays between its neighbours; without them it is linear. The Smooth / Straight transition choice is greyed. |
+| Fillet: Face (two face sets) and Full Round (side, center, side) | ✅ | Desktop and browser (M5). Face sets that meet along edges, also where an earlier fillet or chamfer lies between them (it is replaced). Full round: flat or coaxial center faces with square ends; anything else is an error that says why. Chord Width, Asymmetric, Hold Line, conic and curvature continuous profiles, Help point greyed or pending. |
+| Fillet: Setback | ⬜ | Greyed (plan M5b): OCCT has no such operation. |
+| Chamfer: Angle Distance (default), Distance Distance (Symmetric, Asymmetric), Flip direction | ✅ | |
+| Chamfer: Vertex (three distances or Equal Distance), Offset Face (Symmetric), Face Face (Symmetric, Asymmetric) | ✅ | Desktop and browser (M5). Vertex: outer corners of three straight edges between flat faces; callouts show which edge each distance is on. Offset Face Asymmetric and Multi Distance, Chord Width, Hold Line and partial chamfers greyed or pending. |
 | Reference plane: offset, at angle (plane + line/axis), mid plane, three points, parallel at point, normal to curve | ✅ | Type follows the references. Tangent planes and Number of planes pending. |
 | Reference axis (line/edge, two planes, two points, cylindrical face, point + plane), point (arc/face centre, vertex, coordinates), coordinate system | ✅ | Drawn and pickable; usable by patterns and planes. |
 | Swept (sketch or circular profile, follow path / keep normal) and Lofted (boss + cut) | ✅ | Guide curves, start/end constraints, twist pending. Boundary pending. |
 | Hole Wizard: counterbore, countersink, hole, straight tap (ISO sizes and fits), custom sizing, blind/through/up to next; positions sketch | ✅ | ANSI sizes, tapered tap, cosmetic thread display pending. |
 | Advanced Hole, Thread, Cosmetic thread | ⬜ | |
-| Shell (faces to remove, thickness, outward) | ✅ | Multi-thickness pending. |
+| Shell (faces to remove, thickness, outward; Multi-thickness Faces) | ✅ | With no face to remove the part becomes hollow and stays closed. Walls meet in sharp edges on both sides of every sharp edge (owner decision; parts up to 0.11.0 had rounded outer walls there). Walls thicker than an outer fillet get sharp inner edges (M5). Tangent faces with different thicknesses are an error (owner decision, 🔍). Error Diagnostics pending. |
 | Draft (neutral plane) | ✅ | Parting line / step draft pending. |
 | Rib (both/one side thickness, parallel or normal to sketch, auto material side, flip) | ✅ | Lines only; draft on ribs pending. |
 | Wrap, Dome, Intersect | ⬜ | |

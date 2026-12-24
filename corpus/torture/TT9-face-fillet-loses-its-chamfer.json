@@ -1,0 +1,235 @@
+{
+ "name": "TT9-face-fillet-loses-its-chamfer",
+ "description": "Box with a chamfer on the top right edge and a face fillet over it, and a reference point on the fillet face. Then widen the box and delete the chamfer: the fillet stays the same face.",
+ "fixedBy": "M5",
+ "doc": {
+  "format": "opencad-part",
+  "version": 1,
+  "name": "TT9-face-fillet-loses-its-chamfer",
+  "units": "MMGS",
+  "features": [
+   {
+    "id": "f1",
+    "name": "Sketch1",
+    "type": "sketch",
+    "plane": {
+     "kind": "std",
+     "plane": "front"
+    },
+    "sketch": {
+     "points": {
+      "origin": {
+       "id": "origin",
+       "x": 0,
+       "y": 0
+      },
+      "f1_p1": {
+       "id": "f1_p1",
+       "x": 0,
+       "y": 0
+      },
+      "f1_p2": {
+       "id": "f1_p2",
+       "x": 40,
+       "y": 0
+      },
+      "f1_p3": {
+       "id": "f1_p3",
+       "x": 40,
+       "y": 30
+      },
+      "f1_p4": {
+       "id": "f1_p4",
+       "x": 0,
+       "y": 30
+      }
+     },
+     "entities": {
+      "f1_l1": {
+       "id": "f1_l1",
+       "type": "line",
+       "p1": "f1_p1",
+       "p2": "f1_p2"
+      },
+      "f1_l2": {
+       "id": "f1_l2",
+       "type": "line",
+       "p1": "f1_p2",
+       "p2": "f1_p3"
+      },
+      "f1_l3": {
+       "id": "f1_l3",
+       "type": "line",
+       "p1": "f1_p3",
+       "p2": "f1_p4"
+      },
+      "f1_l4": {
+       "id": "f1_l4",
+       "type": "line",
+       "p1": "f1_p4",
+       "p2": "f1_p1"
+      }
+     },
+     "relations": {},
+     "dimensions": {},
+     "nextDim": 1
+    }
+   },
+   {
+    "type": "extrude",
+    "cut": false,
+    "sketchId": "f1",
+    "reverse": false,
+    "merge": true,
+    "end1": {
+     "type": "blind",
+     "depth": 20
+    },
+    "id": "f2",
+    "name": "Boss-Extrude1"
+   },
+   {
+    "type": "chamfer",
+    "chamferType": "equal",
+    "distance": 2,
+    "edges": [
+     {
+      "curve": "LINE",
+      "mid": [
+       40.0,
+       15.0,
+       20.0
+      ],
+      "a": [
+       40,
+       0,
+       20
+      ],
+      "b": [
+       40,
+       30,
+       20
+      ],
+      "length": 30.0
+     }
+    ],
+    "id": "f3",
+    "name": "Chamfer1"
+   },
+   {
+    "type": "fillet",
+    "filletType": "face",
+    "radius": 6,
+    "edges": [],
+    "faces": [],
+    "set1": [
+     {
+      "surface": "PLANE",
+      "center": [
+       40,
+       15,
+       9
+      ],
+      "normal": [
+       1,
+       0,
+       0
+      ],
+      "area": 540
+     }
+    ],
+    "set2": [
+     {
+      "surface": "PLANE",
+      "center": [
+       19,
+       15,
+       20
+      ],
+      "normal": [
+       0,
+       0,
+       1
+      ],
+      "area": 1140
+     }
+    ],
+    "id": "f4",
+    "name": "Fillet1"
+   },
+   {
+    "type": "refpoint",
+    "refs": [
+     {
+      "kind": "face",
+      "sig": {
+       "surface": "CYLINDRE",
+       "center": [
+        37.819718634205486,
+        15.0,
+        17.819718634205486
+       ],
+       "normal": [
+        0.7071067811865476,
+        0,
+        0.7071067811865476
+       ],
+       "area": 282.7433388230814
+      }
+     }
+    ],
+    "id": "f5",
+    "name": "Point1"
+   }
+  ],
+  "rollback": null
+ },
+ "edits": [
+  {
+   "op": "set",
+   "path": [
+    "features",
+    0,
+    "sketch",
+    "points",
+    "f1_p2",
+    "x"
+   ],
+   "value": 80
+  },
+  {
+   "op": "set",
+   "path": [
+    "features",
+    0,
+    "sketch",
+    "points",
+    "f1_p3",
+    "x"
+   ],
+   "value": 80
+  },
+  {
+   "op": "remove",
+   "path": [
+    "features",
+    2
+   ]
+  }
+ ],
+ "expect": {
+  "volume": 47768.23001646924,
+  "faces": 7,
+  "role": {
+   "f4": "blend"
+  },
+  "point": {
+   "f5": [
+    77.81971863420549,
+    15.0,
+    17.819718634205486
+   ]
+  }
+ },
+ "tsEngine": "cannot build"
+}

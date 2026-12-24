@@ -23,12 +23,28 @@ export function featureParams(f: Feature): FeatureParam[] {
     }
     case "revolve":
       return [{ key: "angle", label: "D1", value: f.angle, angle: true }];
-    case "fillet":
-      return [{ key: "radius", label: "D1", value: f.radius }, ...(f.radius2 !== undefined ? [{ key: "radius2", label: "D2", value: f.radius2 }] : [])];
-    case "chamfer":
-      return [{ key: "distance", label: "D1", value: f.distance }, ...(f.chamferType === "angleDistance" ? [{ key: "angle", label: "D2", value: f.angle ?? Math.PI / 4, angle: true }] : f.chamferType === "distanceDistance" ? [{ key: "distance2", label: "D2", value: f.distance2 ?? f.distance }] : [])];
+    case "fillet": {
+      if (f.filletType === "fullRound") return [];
+      const items = (list: { key: string; value: number }[]) => list.map((p, i) => ({ ...p, label: `D${i + 1}` }));
+      if (f.filletType === "face") return items([{ key: "radius", value: f.radius }]);
+      const own = [
+        ...(f.radii ?? []).flatMap((r, i) => (r === null ? [] : [{ key: `radii.${i}`, value: r }])),
+        ...(f.variable ?? []).flatMap((r, i) =>
+          r ? [{ key: `variable.${i}.start`, value: r.start }, { key: `variable.${i}.end`, value: r.end }, ...(r.points ?? []).map((p, k) => ({ key: `variable.${i}.points.${k}.1`, value: p[1] }))] : [],
+        ),
+      ];
+      return items([{ key: "radius", value: f.radius }, ...(f.radius2 !== undefined ? [{ key: "radius2", value: f.radius2 }] : []), ...own]);
+    }
+    case "chamfer": {
+      const d1 = { key: "distance", label: "D1", value: f.distance };
+      const d2 = { key: "distance2", label: "D2", value: f.distance2 ?? f.distance };
+      if (f.chamferType === "angleDistance") return [d1, { key: "angle", label: "D2", value: f.angle ?? Math.PI / 4, angle: true }];
+      if (f.chamferType === "distanceDistance") return [d1, d2];
+      if ((f.chamferType === "faceFace" || f.chamferType === "vertex") && f.distance2 !== undefined) return [d1, d2, ...(f.distance3 !== undefined ? [{ key: "distance3", label: "D3", value: f.distance3 }] : [])];
+      return [d1];
+    }
     case "shell":
-      return [{ key: "thickness", label: "D1", value: f.thickness }];
+      return [{ key: "thickness", label: "D1", value: f.thickness }, ...(f.thicknesses ?? []).map((t, i) => ({ key: `thicknesses.${i}.thickness`, label: `D${i + 2}`, value: t.thickness }))];
     case "refplane":
       return !f.refs?.length || (f.refs.length === 1 && f.refs[0].kind !== "vertex" && f.refs[0].kind !== "origin") ? [{ key: "offset", label: "D1", value: f.offset }] : f.angle !== undefined ? [{ key: "angle", label: "D1", value: f.angle, angle: true }] : [];
     case "linearPattern":

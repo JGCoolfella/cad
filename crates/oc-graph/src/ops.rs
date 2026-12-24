@@ -7,7 +7,8 @@ use std::cell::OnceCell;
 use std::rc::Rc;
 
 use oc_kernel::{
-    BooleanOp, ChamferEdge, DraftSpec, FilletEdge, Kernel, LoftSpec, Op, PrismSpec, RevolveSpec, ShellSpec, Source, SweepSpec, Topology, Transform,
+    BooleanOp, ChamferEdge, DraftSpec, FaceBlendSize, FaceBlendSpec, FilletEdge, FullRoundSpec, Kernel, LoftSpec, Op, PrismSpec, RevolveSpec, ShellSpec,
+    Source, SweepSpec, Topology, Transform, VertexChamferSpec,
 };
 use oc_naming::{import_names, track, Births, Input, Tag, Topo};
 
@@ -147,6 +148,24 @@ impl<'a, K: Kernel> Ctx<'a, K> {
 
     pub fn chamfer(&self, s: &Shape<K::Body>, edges: &[ChamferEdge]) -> FResult<Rc<Shape<K::Body>>> {
         Ok(self.named(self.k.chamfer(&s.body, edges)?, &Births { edge_role: "chamfer", ..Births::of(self.fid()) }, &[s]))
+    }
+
+    /// A blend between face sets is named from the faces on both sides
+    /// (`<fid>/blend/<key of each face's name>`), so it stays the same face whether or not
+    /// something kept them apart.
+    pub fn blend_faces(&self, s: &Shape<K::Body>, spec: &FaceBlendSpec) -> FResult<Rc<Shape<K::Body>>> {
+        let edge_role = if matches!(spec.size, FaceBlendSize::Radius(_)) { "fillet" } else { "chamfer" };
+        Ok(self.named(self.k.blend_faces(&s.body, spec)?, &Births { edge_role, face_role: Some("blend"), ..Births::of(self.fid()) }, &[s]))
+    }
+
+    /// The rounding is `<fid>/round/<key of the centre face's name>`.
+    pub fn full_round(&self, s: &Shape<K::Body>, spec: &FullRoundSpec) -> FResult<Rc<Shape<K::Body>>> {
+        Ok(self.named(self.k.full_round(&s.body, spec)?, &Births { face_role: Some("round"), ..Births::of(self.fid()) }, &[s]))
+    }
+
+    /// The new face is `<fid>/corner/<key of the vertex's name>`.
+    pub fn chamfer_vertex(&self, s: &Shape<K::Body>, spec: &VertexChamferSpec) -> FResult<Rc<Shape<K::Body>>> {
+        Ok(self.named(self.k.chamfer_vertex(&s.body, spec)?, &Births::of(self.fid()), &[s]))
     }
 
     /// Every face keeps its name. The wall a face gains on the other side of the material

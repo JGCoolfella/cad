@@ -31,6 +31,7 @@ pub fn error(op: OpKind, e: cxx::Exception) -> KernelError {
         "input" => KernelError::InvalidInput { op, detail },
         "invalid" => KernelError::InvalidResult { op, problems: detail.split(", ").map(str::to_string).collect() },
         "empty" => KernelError::Empty { op },
+        "refused" => KernelError::Refused { op, reason: detail },
         "io" => KernelError::Io { op, detail },
         _ => KernelError::Failed { op, detail },
     }

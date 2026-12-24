@@ -43,8 +43,32 @@ export function useValueBoxKeys(apply: (e: KeyboardEvent<HTMLInputElement>) => v
   return { reset, events: { onKeyDown, onFocus: reset, onBlur: reset } };
 }
 
+/** Count box: whole numbers of at least `min` (`decimals`: any number). */
+export function IntField({ label, value, onChange, min = 1, max, step = 1, decimals }: { label: string; value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; decimals?: boolean }) {
+  // Values apply as typed; Enter still takes two presses to reach OK, as in every value box.
+  const keys = useValueBoxKeys(() => {});
+  return (
+    <div className="numfield" title={label}>
+      <span className="nf-label">{label}</span>
+      <input
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => {
+          keys.reset();
+          const v = Number(e.target.value) || min;
+          onChange(Math.min(max ?? Infinity, Math.max(min, decimals ? v : Math.round(v))));
+        }}
+        {...keys.events}
+      />
+    </div>
+  );
+}
+
 /** Numeric box: accepts expressions and units; mouse wheel spins the value. */
-export function NumField({ label, value, onChange, app, angle }: { label: string; value: number; onChange: (v: number) => void; app: App; angle?: boolean }) {
+export function NumField({ label, value, onChange, app, angle, disabled }: { label: string; value: number; onChange: (v: number) => void; app: App; angle?: boolean; disabled?: boolean }) {
   const fmt = (v: number) => (angle ? `${+((v * 180) / Math.PI).toFixed(2)}deg` : `${formatLength(v, app.doc.units)}${UNIT_INFO[app.doc.units].length}`);
   const [text, setText] = useState(fmt(value));
   useEffect(() => setText(fmt(value)), [value, app.doc.units]);
@@ -68,6 +92,7 @@ export function NumField({ label, value, onChange, app, angle }: { label: string
       <span className="nf-label">{label}</span>
       <input
         value={text}
+        disabled={disabled}
         onChange={(e) => {
           keys.reset();
           setText(e.target.value);
@@ -79,13 +104,14 @@ export function NumField({ label, value, onChange, app, angle }: { label: string
         }}
         onKeyDown={keys.events.onKeyDown}
         onWheel={(e) => {
+          if (disabled) return;
           const v = value + (e.deltaY < 0 ? step : -step);
           onChange(v);
         }}
       />
       <span className="spin">
-        <button onClick={() => onChange(value + step)}>▴</button>
-        <button onClick={() => onChange(value - step)}>▾</button>
+        <button disabled={disabled} onClick={() => onChange(value + step)}>▴</button>
+        <button disabled={disabled} onClick={() => onChange(value - step)}>▾</button>
       </span>
     </div>
   );

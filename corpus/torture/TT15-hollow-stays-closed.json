@@ -1,0 +1,177 @@
+{
+ "name": "TT15-hollow-stays-closed",
+ "description": "Box shelled 2 thick with no face removed: a closed space inside. Then widen it and make it taller: it stays closed and its walls 2 thick.",
+ "fixedBy": "M5",
+ "doc": {
+  "format": "opencad-part",
+  "version": 1,
+  "name": "TT15-hollow-stays-closed",
+  "units": "MMGS",
+  "features": [
+   {
+    "id": "f1",
+    "name": "Sketch1",
+    "type": "sketch",
+    "plane": {
+     "kind": "std",
+     "plane": "front"
+    },
+    "sketch": {
+     "points": {
+      "origin": {
+       "id": "origin",
+       "x": 0,
+       "y": 0
+      },
+      "f1_p1": {
+       "id": "f1_p1",
+       "x": 0,
+       "y": 0
+      },
+      "f1_p2": {
+       "id": "f1_p2",
+       "x": 40,
+       "y": 0
+      },
+      "f1_p3": {
+       "id": "f1_p3",
+       "x": 40,
+       "y": 30
+      },
+      "f1_p4": {
+       "id": "f1_p4",
+       "x": 0,
+       "y": 30
+      }
+     },
+     "entities": {
+      "f1_l1": {
+       "id": "f1_l1",
+       "type": "line",
+       "p1": "f1_p1",
+       "p2": "f1_p2"
+      },
+      "f1_l2": {
+       "id": "f1_l2",
+       "type": "line",
+       "p1": "f1_p2",
+       "p2": "f1_p3"
+      },
+      "f1_l3": {
+       "id": "f1_l3",
+       "type": "line",
+       "p1": "f1_p3",
+       "p2": "f1_p4"
+      },
+      "f1_l4": {
+       "id": "f1_l4",
+       "type": "line",
+       "p1": "f1_p4",
+       "p2": "f1_p1"
+      }
+     },
+     "relations": {},
+     "dimensions": {},
+     "nextDim": 1
+    }
+   },
+   {
+    "type": "extrude",
+    "cut": false,
+    "sketchId": "f1",
+    "reverse": false,
+    "merge": true,
+    "end1": {
+     "type": "blind",
+     "depth": 20
+    },
+    "id": "f2",
+    "name": "Boss-Extrude1"
+   },
+   {
+    "type": "shell",
+    "thickness": 2,
+    "faces": [],
+    "outward": false,
+    "id": "f3",
+    "name": "Shell1"
+   },
+   {
+    "type": "refpoint",
+    "refs": [
+     {
+      "kind": "face",
+      "sig": {
+       "surface": "PLANE",
+       "center": [
+        20,
+        15,
+        18
+       ],
+       "normal": [
+        0,
+        0,
+        -1
+       ],
+       "area": 936
+      }
+     }
+    ],
+    "id": "f4",
+    "name": "Point1"
+   }
+  ],
+  "rollback": null
+ },
+ "edits": [
+  {
+   "op": "set",
+   "path": [
+    "features",
+    0,
+    "sketch",
+    "points",
+    "f1_p2",
+    "x"
+   ],
+   "value": 80
+  },
+  {
+   "op": "set",
+   "path": [
+    "features",
+    0,
+    "sketch",
+    "points",
+    "f1_p3",
+    "x"
+   ],
+   "value": 80
+  },
+  {
+   "op": "set",
+   "path": [
+    "features",
+    1,
+    "end1",
+    "depth"
+   ],
+   "value": 30
+  }
+ ],
+ "expect": {
+  "volume": 20624,
+  "faces": 12,
+  "role": {
+   "f3": "offset"
+  },
+  "point": {
+   "f4": [
+    40,
+    15,
+    28
+   ]
+  }
+ },
+ "tsEngine": "cannot build"
+}

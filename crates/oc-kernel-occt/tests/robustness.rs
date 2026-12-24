@@ -1,7 +1,7 @@
 //! The phase-0 OCCT failure inventory (`corpus/hard/inventory.json`, `hard.ts`) on the
 //! native kernel, plus argument errors. A hard case must give the outcome the WASM build
-//! recorded (so any change, better or worse, is noticed), a valid body when it succeeds,
-//! and the right volume: the exact value where geometry gives one, else the inventory's.
+//! recorded (so any change, better or worse, is noticed; H10 and H11 are better since M5),
+//! a valid body when it succeeds, and the right volume: the exact value where geometry gives one, else the inventory's.
 mod common;
 
 use common::*;
@@ -12,7 +12,7 @@ use std::f64::consts::PI;
 const Z: P3 = [0.0, 0.0, 1.0];
 
 fn fillet_all(k: &OcctKernel, b: &Body, edges: Vec<EdgeId>, r: Radius) -> KResult<Op<Body>> {
-    k.fillet(b, &edges.into_iter().map(|edge| FilletEdge { edge, radius: r }).collect::<Vec<_>>())
+    k.fillet(b, &edges.into_iter().map(|edge| FilletEdge { edge, radius: r.clone() }).collect::<Vec<_>>())
 }
 
 fn top_long_edges(k: &OcctKernel, b: &Body) -> Vec<EdgeId> {
@@ -39,7 +39,7 @@ fn fillet_ring(big: f64, r: f64) -> f64 {
 }
 
 fn shelled(k: &OcctKernel, b: &Body, open: FaceId, t: f64, outward: bool) -> KResult<Op<Body>> {
-    k.shell(b, &ShellSpec { open: vec![open], thickness: t, outward })
+    k.shell(b, &ShellSpec { open: vec![open], thickness: t, outward, special: vec![] })
 }
 
 fn top(k: &OcctKernel, b: &Body, z: f64) -> FaceId {
@@ -117,23 +117,27 @@ fn cases() -> Vec<Case> {
             let face = t.edges[e[0].index()].faces[0];
             k.chamfer(&b, &[ChamferEdge { edge: e[0], size: ChamferSize::Distances { d1: 2.0, d2: 3.0, face } }])
         }),
-        ("H10", false, None, None, |k| {
+        // H10 and H11 failed in the WASM build and natively until M5's shell (plan section 8).
+        // The inside is the rounded box 1 smaller, and the opening above its flat top.
+        ("H10", true, Some(rounded_box(30.0, 20.0, 10.0, 2.0) - rounded_box(28.0, 18.0, 8.0, 1.0) - 26.0 * 16.0), None, |k| {
             let b = block(k, 30.0, 20.0, 10.0);
             let b = fillet_all(k, &b, (0..12).map(EdgeId).collect(), Radius::Constant(2.0)).unwrap().body;
             shelled(k, &b, top(k, &b, 10.0), 1.0, false)
         }),
-        ("H11", false, None, None, |k| {
+        ("H11", true, Some((1200.0 - 4.0 * (4.0 - PI)) * 20.0 - 34.0 * 24.0 * 17.0), None, |k| {
             let b = block(k, 40.0, 30.0, 20.0);
             let e = edges_where(&k.topology(&b).unwrap(), true, |m| near(m[2], 10.0));
             let b = fillet_all(k, &b, e, Radius::Constant(2.0)).unwrap().body;
             shelled(k, &b, top(k, &b, 20.0), 3.0, false)
         }),
-        ("H12", true, None, Some(3465.5), |k| {
+        // H12 and H13 were recorded with rounded walls (3465.5 and 4060.1, still the frozen
+        // engine's); the walls meet sharply since M5 (owner decision, plan section 8).
+        ("H12", true, Some(16000.0 + 640.0 * PI - 38.0 * 38.0 * 9.0 - 490.0 * PI), None, |k| {
             let b = fuse(k, &block(k, 40.0, 40.0, 10.0), &prism(k, Region::new(circle(20.0, 20.0, 8.0, 10.0)), [0.0, 0.0, 10.0]).body);
             let bottom = face_where(&k.topology(&b).unwrap(), planar([0.0, 0.0, -1.0], 2, 0.0));
             shelled(k, &b, bottom, 1.0, false)
         }),
-        ("H13", true, None, Some(4060.1), |k| {
+        ("H13", true, Some((42.0 * 32.0 - 16.0 * (4.0 - PI)) * 21.0 - (1200.0 - 9.0 * (4.0 - PI)) * 20.0), None, |k| {
             let b = block(k, 40.0, 30.0, 20.0);
             let e = edges_where(&k.topology(&b).unwrap(), true, |m| near(m[2], 10.0));
             let b = fillet_all(k, &b, e, Radius::Constant(3.0)).unwrap().body;
@@ -212,14 +216,16 @@ fn failure_inventory() {
 }
 
 #[test]
-fn invalid_shell_is_an_error_not_a_body() {
-    // H10: the WASM build returned an invalid solid silently; healing it "worked" by
-    // keeping the removed face as a lid. Natively it must be an error.
+fn impossible_shell_is_an_error_not_a_body() {
+    // The part of H10 with walls as thick as half of it and more. The WASM build returned
+    // invalid solids silently, and healing them "worked" by keeping the removed face as a lid.
     let k = kernel();
     let b = block(&k, 30.0, 20.0, 10.0);
     let b = fillet_all(&k, &b, (0..12).map(EdgeId).collect(), Radius::Constant(2.0)).unwrap().body;
-    let r = shelled(&k, &b, top(&k, &b, 10.0), 1.0, false);
-    assert!(matches!(r, Err(KernelError::InvalidResult { .. } | KernelError::Failed { .. })), "{r:?}");
+    for t in [10.0, 10.5, 12.0, 25.0] {
+        let r = shelled(&k, &b, top(&k, &b, 10.0), t, false);
+        assert!(matches!(r, Err(KernelError::InvalidResult { .. } | KernelError::Failed { .. })), "{t}: {r:?}");
+    }
 }
 
 #[test]
@@ -251,7 +257,7 @@ fn argument_errors() {
     let e = EdgeId(0);
     let away = (0..6).map(FaceId).find(|f| !t.edges[0].faces.contains(f)).unwrap();
     assert!(input(k.chamfer(&b, &[ChamferEdge { edge: e, size: ChamferSize::Distances { d1: 1.0, d2: 1.0, face: away } }])));
-    assert!(input(k.shell(&b, &ShellSpec { open: vec![FaceId(6)], thickness: 1.0, outward: false })));
+    assert!(input(k.shell(&b, &ShellSpec { open: vec![FaceId(6)], thickness: 1.0, outward: false, special: vec![] })));
     assert!(input(k.boolean(BooleanOp::Fuse, &b, &[])));
     let mut scale = Transform::IDENTITY;
     scale.m[0][0] = 2.0;

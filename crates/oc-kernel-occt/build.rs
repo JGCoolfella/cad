@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::{env, fs, path::{Path, PathBuf}};
 
 const PINNED: &str = "8.0.1";
-const SOURCES: [&str; 8] = ["body.cpp", "profile.cpp", "ops.cpp", "finish.cpp", "query.cpp", "exchange.cpp", "mesh.cpp", "hlr.cpp"];
+const SOURCES: [&str; 12] = ["body.cpp", "profile.cpp", "ops.cpp", "local.cpp", "blend.cpp", "round.cpp", "shell.cpp", "finish.cpp", "query.cpp", "exchange.cpp", "mesh.cpp", "hlr.cpp"];
 
 fn walk(root: &Path, out: &mut Vec<PathBuf>) {
     if let Ok(rd) = fs::read_dir(root) {

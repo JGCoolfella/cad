@@ -150,3 +150,68 @@ pub fn assert_tracked(op: &Op<Body>) {
     op.history.check(n).unwrap();
     assert_eq!(op.history.untracked(n), Vec::<u32>::new(), "faces without history");
 }
+
+/// The outcome a torture case must have.
+pub enum Want {
+    /// A valid single solid of this volume (relative 1e-6), and face count.
+    Solid(f64, usize),
+    /// As `Solid`, with a volume between two bounds: no closed form.
+    Within(f64, f64, usize),
+    /// An error for the user containing this text.
+    Refused(&'static str),
+    /// Any error that is not a body (the kernel's own failure).
+    Error,
+}
+
+/// Name, expected result and operation of one torture case.
+pub type Case<'a> = (&'a str, Want, Box<dyn Fn(&OcctKernel) -> KResult<Op<Body>>>);
+
+/// Run every case twice: the wanted outcome, all faces tracked, the same result both times.
+/// Reports all failing cases together; `M5_TIMES=1` prints each result with its time.
+pub fn torture(cases: Vec<Case>) {
+    let k = kernel();
+    let mut bad = vec![];
+    for (name, want, run) in cases {
+        let _ = run(&k);
+        let at = std::time::Instant::now();
+        let r = run(&k);
+        let ms = at.elapsed().as_secs_f64() * 1e3;
+        let mut say = |s: String| bad.push(format!("{name}: {s}"));
+        match (&want, &r) {
+            (Want::Solid(..) | Want::Within(..), Ok(op)) => {
+                let (lo, hi, faces) = match want {
+                    Want::Solid(v, n) => (v * (1.0 - 1e-6), v * (1.0 + 1e-6), n),
+                    Want::Within(lo, hi, n) => (lo, hi, n),
+                    _ => unreachable!(),
+                };
+                let m = metrics(&k, &op.body);
+                let check = k.check(&op.body).unwrap();
+                if std::env::var_os("M5_TIMES").is_some() {
+                    println!("{name}: volume {:.4}, {} faces, {ms:.1} ms (with its setup)", m.volume, m.faces);
+                }
+                if !check.valid || m.solids != 1 {
+                    say(format!("valid {}, {} solids", check.valid, m.solids));
+                }
+                if m.volume < lo || m.volume > hi {
+                    say(format!("volume {} not in {lo}..{hi}", m.volume));
+                }
+                if m.faces != faces {
+                    say(format!("{} faces, not {faces}", m.faces));
+                }
+                let n = op.body.face_count();
+                if op.history.check(n).is_err() || !op.history.untracked(n).is_empty() {
+                    say(format!("untracked faces {:?}", op.history.untracked(n)));
+                }
+                let again = run(&k).unwrap();
+                if k.topology(&again.body).unwrap() != k.topology(&op.body).unwrap() || again.history != op.history {
+                    say("differs between runs".into());
+                }
+            }
+            (Want::Refused(text), Err(KernelError::Refused { reason, .. })) if reason.contains(text) => {}
+            (Want::Error, Err(KernelError::Failed { .. } | KernelError::InvalidResult { .. } | KernelError::Refused { .. })) => {}
+            (_, Err(e)) => say(format!("{e}")),
+            (_, Ok(op)) => say(format!("a body of volume {}", metrics(&k, &op.body).volume)),
+        }
+    }
+    assert!(bad.is_empty(), "{} failures:\n{}", bad.len(), bad.join("\n"));
+}
