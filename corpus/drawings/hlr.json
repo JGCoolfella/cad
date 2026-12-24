@@ -1,0 +1,1620 @@
+{
+  "format": "opencad-hlr-golden",
+  "version": 1,
+  "parts": {
+    "block-hole": {
+      "front": {
+        "sharp visible": [
+          5,
+          78.8496
+        ],
+        "sharp hidden": [
+          5,
+          78.8496
+        ],
+        "bounds": [
+          0.0,
+          0.0,
+          20.0,
+          10.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          4,
+          50.0
+        ],
+        "sharp hidden": [
+          9,
+          79.0
+        ],
+        "outline hidden": [
+          1,
+          5.0
+        ],
+        "bounds": [
+          0.0,
+          -5.0,
+          20.0,
+          0.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          4,
+          30.0
+        ],
+        "sharp hidden": [
+          10,
+          54.0
+        ],
+        "sewn hidden": [
+          1,
+          5.0
+        ],
+        "outline hidden": [
+          2,
+          10.0
+        ],
+        "bounds": [
+          -5.0,
+          0.0,
+          0.0,
+          10.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          12,
+          100.866
+        ],
+        "sharp hidden": [
+          6,
+          43.7116
+        ],
+        "sewn hidden": [
+          1,
+          4.08248
+        ],
+        "outline hidden": [
+          2,
+          8.16497
+        ],
+        "bounds": [
+          -3.53553,
+          -10.2062,
+          14.1421,
+          8.16497
+        ]
+      }
+    },
+    "curved-profiles": {
+      "front": {
+        "sharp visible": [
+          8,
+          232.212
+        ],
+        "sharp hidden": [
+          8,
+          232.212
+        ],
+        "bounds": [
+          5.00155,
+          0.0,
+          125.0,
+          15.9987
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          13,
+          188.0
+        ],
+        "sharp hidden": [
+          15,
+          204.0
+        ],
+        "smooth visible": [
+          2,
+          12.0
+        ],
+        "smooth hidden": [
+          2,
+          12.0
+        ],
+        "outline visible": [
+          3,
+          16.0
+        ],
+        "outline hidden": [
+          1,
+          2.0
+        ],
+        "bounds": [
+          5.0,
+          -6.0,
+          125.0,
+          0.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          12,
+          63.2058
+        ],
+        "sharp hidden": [
+          19,
+          139.617
+        ],
+        "sewn visible": [
+          1,
+          1.0
+        ],
+        "sewn hidden": [
+          2,
+          5.0
+        ],
+        "outline visible": [
+          3,
+          8.0
+        ],
+        "outline hidden": [
+          3,
+          7.0
+        ],
+        "bounds": [
+          -6.0,
+          0.0,
+          0.0,
+          16.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          23,
+          275.997
+        ],
+        "sharp hidden": [
+          11,
+          99.5415
+        ],
+        "smooth visible": [
+          2,
+          9.79796
+        ],
+        "smooth hidden": [
+          2,
+          9.79796
+        ],
+        "sewn visible": [
+          1,
+          3.26599
+        ],
+        "sewn hidden": [
+          1,
+          1.63299
+        ],
+        "outline visible": [
+          5,
+          18.7794
+        ],
+        "outline hidden": [
+          2,
+          3.26599
+        ],
+        "bounds": [
+          -0.706779,
+          -48.1733,
+          88.3883,
+          8.64658
+        ]
+      }
+    },
+    "draft": {
+      "front": {
+        "sharp visible": [
+          12,
+          277.544
+        ],
+        "bounds": [
+          0.0,
+          0.0,
+          40.0,
+          30.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          4,
+          117.959
+        ],
+        "sharp hidden": [
+          4,
+          117.959
+        ],
+        "bounds": [
+          0.0,
+          -20.0,
+          40.0,
+          0.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          4,
+          97.9586
+        ],
+        "sharp hidden": [
+          4,
+          97.9586
+        ],
+        "bounds": [
+          -20.0,
+          0.0,
+          0.0,
+          30.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          9,
+          214.598
+        ],
+        "sharp hidden": [
+          3,
+          72.6289
+        ],
+        "bounds": [
+          -13.401,
+          -23.2112,
+          28.2843,
+          24.4949
+        ]
+      }
+    },
+    "fillet-chamfer": {
+      "front": {
+        "sharp visible": [
+          17,
+          241.793
+        ],
+        "sharp hidden": [
+          7,
+          132.473
+        ],
+        "smooth visible": [
+          4,
+          8.0
+        ],
+        "bounds": [
+          0.0,
+          0.0,
+          40.0,
+          30.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          12,
+          177.983
+        ],
+        "sharp hidden": [
+          13,
+          177.232
+        ],
+        "smooth visible": [
+          2,
+          20.1027
+        ],
+        "smooth hidden": [
+          2,
+          20.0
+        ],
+        "bounds": [
+          0.0,
+          -20.0,
+          40.0,
+          0.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          11,
+          137.657
+        ],
+        "sharp hidden": [
+          13,
+          127.657
+        ],
+        "smooth hidden": [
+          4,
+          40.1027
+        ],
+        "bounds": [
+          -20.0,
+          0.0,
+          0.0,
+          30.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          22,
+          258.419
+        ],
+        "sharp hidden": [
+          9,
+          109.567
+        ],
+        "smooth visible": [
+          2,
+          16.8236
+        ],
+        "smooth hidden": [
+          3,
+          44.9188
+        ],
+        "outline visible": [
+          1,
+          14.7525
+        ],
+        "bounds": [
+          -12.7279,
+          -22.8619,
+          28.2843,
+          23.871
+        ]
+      }
+    },
+    "holes": {
+      "front": {
+        "sharp visible": [
+          15,
+          446.977
+        ],
+        "sharp hidden": [
+          13,
+          404.305
+        ],
+        "sewn visible": [
+          5,
+          13.6986
+        ],
+        "bounds": [
+          0.0,
+          0.0,
+          80.0,
+          40.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          4,
+          180.0
+        ],
+        "sharp hidden": [
+          58,
+          497.774
+        ],
+        "outline hidden": [
+          14,
+          81.4079
+        ],
+        "bounds": [
+          0.0,
+          -10.0,
+          80.0,
+          0.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          4,
+          100.0
+        ],
+        "sharp hidden": [
+          64,
+          336.366
+        ],
+        "sewn hidden": [
+          14,
+          74.176
+        ],
+        "outline hidden": [
+          28,
+          162.816
+        ],
+        "bounds": [
+          -10.0,
+          0.0,
+          0.0,
+          40.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          37,
+          471.352
+        ],
+        "sharp hidden": [
+          40,
+          254.121
+        ],
+        "sewn hidden": [
+          13,
+          60.0465
+        ],
+        "outline hidden": [
+          19,
+          108.251
+        ],
+        "bounds": [
+          -7.07107,
+          -36.7423,
+          56.5685,
+          32.6599
+        ]
+      }
+    },
+    "imported": {
+      "front": {
+        "sharp visible": [
+          8,
+          155.133
+        ],
+        "sharp hidden": [
+          5,
+          125.133
+        ],
+        "bounds": [
+          0.0,
+          0.0,
+          30.0,
+          20.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          9,
+          123.0
+        ],
+        "sharp hidden": [
+          7,
+          104.0
+        ],
+        "outline visible": [
+          1,
+          5.0
+        ],
+        "bounds": [
+          0.0,
+          -15.0,
+          30.0,
+          0.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          7,
+          66.8284
+        ],
+        "sharp hidden": [
+          9,
+          82.8284
+        ],
+        "sewn visible": [
+          1,
+          5.0
+        ],
+        "outline visible": [
+          2,
+          10.0
+        ],
+        "bounds": [
+          -15.0,
+          0.0,
+          0.0,
+          20.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          18,
+          196.537
+        ],
+        "sharp hidden": [
+          5,
+          63.3998
+        ],
+        "sewn visible": [
+          1,
+          4.08248
+        ],
+        "outline visible": [
+          2,
+          8.16497
+        ],
+        "bounds": [
+          -7.07107,
+          -16.3299,
+          21.2132,
+          16.3299
+        ]
+      }
+    },
+    "pad-pocket": {
+      "front": {
+        "sharp visible": [
+          12,
+          308.485
+        ],
+        "sharp hidden": [
+          8,
+          300.0
+        ],
+        "smooth visible": [
+          4,
+          88.0
+        ],
+        "bounds": [
+          0.0,
+          0.0,
+          60.0,
+          40.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          4,
+          140.0
+        ],
+        "sharp hidden": [
+          16,
+          273.42
+        ],
+        "smooth hidden": [
+          2,
+          60.0
+        ],
+        "bounds": [
+          0.0,
+          -10.0,
+          60.0,
+          0.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          4,
+          100.0
+        ],
+        "sharp hidden": [
+          16,
+          193.42
+        ],
+        "smooth hidden": [
+          2,
+          40.0
+        ],
+        "bounds": [
+          -10.0,
+          0.0,
+          0.0,
+          40.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          15,
+          355.584
+        ],
+        "sharp hidden": [
+          12,
+          102.303
+        ],
+        "smooth visible": [
+          4,
+          68.5857
+        ],
+        "smooth hidden": [
+          8,
+          84.9156
+        ],
+        "outline hidden": [
+          2,
+          39.39
+        ],
+        "bounds": [
+          -7.07107,
+          -28.5774,
+          42.4264,
+          32.6599
+        ]
+      }
+    },
+    "patterns": {
+      "front": {
+        "sharp visible": [
+          31,
+          716.72
+        ],
+        "sharp hidden": [
+          105,
+          1539.05
+        ],
+        "bounds": [
+          0.0,
+          0.0,
+          100.0,
+          60.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          40,
+          405.6
+        ],
+        "sharp hidden": [
+          200,
+          1172.45
+        ],
+        "sewn visible": [
+          4,
+          16.0
+        ],
+        "outline visible": [
+          22,
+          108.0
+        ],
+        "outline hidden": [
+          14,
+          72.0
+        ],
+        "bounds": [
+          0.0,
+          -11.0,
+          100.0,
+          11.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          20,
+          199.359
+        ],
+        "sharp hidden": [
+          242,
+          1247.48
+        ],
+        "sewn visible": [
+          6,
+          20.0
+        ],
+        "sewn hidden": [
+          20,
+          96.0
+        ],
+        "outline visible": [
+          18,
+          88.0
+        ],
+        "outline hidden": [
+          40,
+          208.0
+        ],
+        "bounds": [
+          -11.0,
+          0.0,
+          11.0,
+          60.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          107,
+          897.334
+        ],
+        "sharp hidden": [
+          197,
+          1055.7
+        ],
+        "sewn visible": [
+          11,
+          42.4578
+        ],
+        "sewn hidden": [
+          13,
+          52.2558
+        ],
+        "outline visible": [
+          28,
+          113.439
+        ],
+        "outline hidden": [
+          30,
+          121.712
+        ],
+        "bounds": [
+          -3.53553,
+          -42.8661,
+          74.2462,
+          51.031
+        ]
+      }
+    },
+    "refgeom": {
+      "front": {
+        "sharp visible": [
+          6,
+          149.133
+        ],
+        "sharp hidden": [
+          6,
+          149.133
+        ],
+        "bounds": [
+          0.0,
+          0.0,
+          47.9975,
+          30.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          6,
+          136.0
+        ],
+        "sharp hidden": [
+          8,
+          176.0
+        ],
+        "outline visible": [
+          1,
+          20.0
+        ],
+        "bounds": [
+          0.0,
+          -20.0,
+          48.0,
+          0.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          10,
+          140.0
+        ],
+        "sharp hidden": [
+          4,
+          100.0
+        ],
+        "bounds": [
+          -20.0,
+          0.0,
+          0.0,
+          30.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          15,
+          244.099
+        ],
+        "sharp hidden": [
+          6,
+          96.7298
+        ],
+        "outline visible": [
+          1,
+          16.3299
+        ],
+        "bounds": [
+          -14.1421,
+          -24.4949,
+          33.9397,
+          24.4949
+        ]
+      }
+    },
+    "revolve": {
+      "front": {
+        "sharp visible": [
+          31,
+          427.416
+        ],
+        "sharp hidden": [
+          38,
+          873.7
+        ],
+        "outline visible": [
+          6,
+          74.435
+        ],
+        "outline hidden": [
+          3,
+          72.435
+        ],
+        "bounds": [
+          -45.0,
+          0.0,
+          45.0,
+          50.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          13,
+          871.641
+        ],
+        "sharp hidden": [
+          19,
+          884.668
+        ],
+        "sewn visible": [
+          2,
+          10.0
+        ],
+        "sewn hidden": [
+          1,
+          10.0
+        ],
+        "bounds": [
+          -45.0,
+          -29.9907,
+          45.0,
+          44.9876
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          25,
+          437.851
+        ],
+        "sharp hidden": [
+          38,
+          805.171
+        ],
+        "sewn visible": [
+          4,
+          30.0
+        ],
+        "sewn hidden": [
+          3,
+          68.5858
+        ],
+        "outline visible": [
+          9,
+          103.87
+        ],
+        "outline hidden": [
+          8,
+          159.87
+        ],
+        "bounds": [
+          -30.0,
+          0.0,
+          45.0,
+          50.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          54,
+          813.181
+        ],
+        "sharp hidden": [
+          30,
+          687.752
+        ],
+        "sewn visible": [
+          3,
+          23.3984
+        ],
+        "sewn hidden": [
+          2,
+          41.7667
+        ],
+        "outline visible": [
+          9,
+          75.0116
+        ],
+        "outline hidden": [
+          6,
+          102.886
+        ],
+        "bounds": [
+          -31.8198,
+          -18.3712,
+          45.0,
+          52.3676
+        ]
+      }
+    },
+    "rib": {
+      "front": {
+        "sharp visible": [
+          9,
+          276.569
+        ],
+        "sharp hidden": [
+          13,
+          316.569
+        ],
+        "bounds": [
+          0.0,
+          0.0,
+          60.0,
+          50.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          13,
+          266.0
+        ],
+        "sharp hidden": [
+          12,
+          263.0
+        ],
+        "bounds": [
+          0.0,
+          -15.0,
+          60.0,
+          15.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          13,
+          246.0
+        ],
+        "sharp hidden": [
+          12,
+          243.0
+        ],
+        "bounds": [
+          -15.0,
+          0.0,
+          15.0,
+          50.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          23,
+          436.124
+        ],
+        "sharp hidden": [
+          12,
+          187.386
+        ],
+        "bounds": [
+          -10.6066,
+          -30.6186,
+          53.033,
+          46.9486
+        ]
+      }
+    },
+    "shell-outward": {
+      "front": {
+        "sharp visible": [
+          2,
+          135.088
+        ],
+        "sharp hidden": [
+          2,
+          135.088
+        ],
+        "smooth hidden": [
+          2,
+          135.088
+        ],
+        "sewn hidden": [
+          1,
+          1.5
+        ],
+        "bounds": [
+          -11.5,
+          -11.4964,
+          11.5,
+          11.4964
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          4,
+          65.3562
+        ],
+        "sharp hidden": [
+          7,
+          143.0
+        ],
+        "smooth visible": [
+          1,
+          23.0
+        ],
+        "smooth hidden": [
+          1,
+          23.0
+        ],
+        "outline visible": [
+          2,
+          22.3562
+        ],
+        "outline hidden": [
+          1,
+          20.0
+        ],
+        "bounds": [
+          -11.5,
+          -20.0,
+          11.5,
+          1.5
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          4,
+          43.0
+        ],
+        "sharp hidden": [
+          8,
+          123.0
+        ],
+        "smooth visible": [
+          2,
+          23.0
+        ],
+        "smooth hidden": [
+          1,
+          23.0
+        ],
+        "sewn visible": [
+          2,
+          21.5
+        ],
+        "sewn hidden": [
+          1,
+          20.0
+        ],
+        "outline visible": [
+          4,
+          44.7124
+        ],
+        "outline hidden": [
+          2,
+          40.0
+        ],
+        "bounds": [
+          -20.0,
+          -11.5,
+          1.5,
+          11.5
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          6,
+          108.462
+        ],
+        "sharp hidden": [
+          3,
+          50.4474
+        ],
+        "smooth visible": [
+          2,
+          29.0073
+        ],
+        "smooth hidden": [
+          2,
+          79.4621
+        ],
+        "sewn visible": [
+          2,
+          17.1192
+        ],
+        "sewn hidden": [
+          2,
+          17.1192
+        ],
+        "outline visible": [
+          4,
+          62.596
+        ],
+        "outline hidden": [
+          2,
+          32.6599
+        ],
+        "bounds": [
+          -22.2738,
+          -18.6629,
+          8.57107,
+          10.6287
+        ]
+      }
+    },
+    "shell": {
+      "front": {
+        "sharp visible": [
+          16,
+          253.699
+        ],
+        "sharp hidden": [
+          16,
+          253.699
+        ],
+        "bounds": [
+          0.0,
+          0.0,
+          40.0,
+          30.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          8,
+          120.0
+        ],
+        "sharp hidden": [
+          24,
+          336.0
+        ],
+        "smooth visible": [
+          2,
+          40.0
+        ],
+        "smooth hidden": [
+          6,
+          112.0
+        ],
+        "bounds": [
+          0.0,
+          -20.0,
+          40.0,
+          0.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          8,
+          100.0
+        ],
+        "sharp hidden": [
+          24,
+          276.0
+        ],
+        "smooth visible": [
+          2,
+          40.0
+        ],
+        "smooth hidden": [
+          6,
+          112.0
+        ],
+        "bounds": [
+          -20.0,
+          0.0,
+          0.0,
+          30.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          28,
+          281.715
+        ],
+        "sharp hidden": [
+          14,
+          131.549
+        ],
+        "smooth visible": [
+          8,
+          97.9796
+        ],
+        "smooth hidden": [
+          10,
+          150.235
+        ],
+        "outline visible": [
+          2,
+          32.6599
+        ],
+        "outline hidden": [
+          2,
+          29.3939
+        ],
+        "bounds": [
+          -14.1421,
+          -23.2472,
+          28.2843,
+          23.2474
+        ]
+      }
+    },
+    "sweep-loft": {
+      "front": {
+        "sharp visible": [
+          22,
+          254.268
+        ],
+        "sharp hidden": [
+          6,
+          104.0
+        ],
+        "smooth visible": [
+          7,
+          87.708
+        ],
+        "smooth hidden": [
+          2,
+          12.0
+        ],
+        "sewn visible": [
+          1,
+          4.0
+        ],
+        "outline visible": [
+          6,
+          151.416
+        ],
+        "bounds": [
+          -3.0,
+          0.0,
+          120.0,
+          43.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          15,
+          202.785
+        ],
+        "sharp hidden": [
+          13,
+          151.369
+        ],
+        "smooth visible": [
+          2,
+          15.4248
+        ],
+        "smooth hidden": [
+          2,
+          15.4248
+        ],
+        "outline visible": [
+          3,
+          70.2655
+        ],
+        "bounds": [
+          -2.99907,
+          -30.0,
+          120.0,
+          3.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          14,
+          175.32
+        ],
+        "sharp hidden": [
+          18,
+          284.569
+        ],
+        "smooth hidden": [
+          2,
+          12.0
+        ],
+        "sewn visible": [
+          1,
+          30.0
+        ],
+        "outline visible": [
+          2,
+          60.531
+        ],
+        "outline hidden": [
+          2,
+          40.0
+        ],
+        "bounds": [
+          -30.0,
+          0.0,
+          3.0,
+          42.9991
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          29,
+          293.824
+        ],
+        "sharp hidden": [
+          7,
+          102.479
+        ],
+        "smooth visible": [
+          7,
+          74.6478
+        ],
+        "smooth hidden": [
+          2,
+          15.1342
+        ],
+        "sewn visible": [
+          1,
+          26.2805
+        ],
+        "outline visible": [
+          8,
+          127.182
+        ],
+        "bounds": [
+          -3.0,
+          -54.4664,
+          84.8528,
+          32.5406
+        ]
+      }
+    },
+    "thin-contours": {
+      "front": {
+        "sharp visible": [
+          25,
+          805.08
+        ],
+        "sharp hidden": [
+          25,
+          805.08
+        ],
+        "bounds": [
+          0.0,
+          -2.0,
+          131.0,
+          80.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          23,
+          346.0
+        ],
+        "sharp hidden": [
+          41,
+          757.0
+        ],
+        "outline visible": [
+          2,
+          13.0
+        ],
+        "outline hidden": [
+          1,
+          10.0
+        ],
+        "bounds": [
+          0.0,
+          -10.0,
+          131.0,
+          0.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          14,
+          164.0
+        ],
+        "sharp hidden": [
+          52,
+          836.0
+        ],
+        "sewn visible": [
+          1,
+          10.0
+        ],
+        "sewn hidden": [
+          2,
+          13.0
+        ],
+        "outline visible": [
+          2,
+          20.0
+        ],
+        "outline hidden": [
+          4,
+          26.0
+        ],
+        "bounds": [
+          -10.0,
+          -2.0,
+          0.0,
+          80.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          61,
+          1044.22
+        ],
+        "sharp hidden": [
+          28,
+          422.965
+        ],
+        "sewn visible": [
+          2,
+          10.6145
+        ],
+        "sewn hidden": [
+          1,
+          8.16497
+        ],
+        "outline visible": [
+          4,
+          21.2289
+        ],
+        "outline hidden": [
+          2,
+          16.3299
+        ],
+        "bounds": [
+          -7.07107,
+          -50.8657,
+          92.631,
+          65.3197
+        ]
+      }
+    },
+    "through-mid-dir2": {
+      "front": {
+        "sharp visible": [
+          32,
+          373.493
+        ],
+        "sharp hidden": [
+          24,
+          373.398
+        ],
+        "bounds": [
+          -10.0,
+          0.0,
+          50.0,
+          30.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          18,
+          291.011
+        ],
+        "sharp hidden": [
+          41,
+          452.311
+        ],
+        "outline hidden": [
+          2,
+          20.0
+        ],
+        "bounds": [
+          -10.0,
+          -40.0,
+          50.0,
+          10.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          13,
+          208.661
+        ],
+        "sharp hidden": [
+          47,
+          426.661
+        ],
+        "sewn hidden": [
+          2,
+          20.0
+        ],
+        "outline hidden": [
+          4,
+          40.0
+        ],
+        "bounds": [
+          -40.0,
+          0.0,
+          10.0,
+          30.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          45,
+          466.307
+        ],
+        "sharp hidden": [
+          50,
+          379.126
+        ],
+        "sewn hidden": [
+          2,
+          16.3299
+        ],
+        "outline hidden": [
+          4,
+          32.6599
+        ],
+        "bounds": [
+          -10.6066,
+          -26.5361,
+          42.4264,
+          28.5774
+        ]
+      }
+    },
+    "up-to": {
+      "front": {
+        "sharp visible": [
+          20,
+          408.0
+        ],
+        "sharp hidden": [
+          20,
+          408.0
+        ],
+        "bounds": [
+          0.0,
+          0.0,
+          80.0,
+          20.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          16,
+          404.0
+        ],
+        "sharp hidden": [
+          24,
+          532.0
+        ],
+        "bounds": [
+          0.0,
+          -30.0,
+          80.0,
+          0.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          7,
+          110.0
+        ],
+        "sharp hidden": [
+          33,
+          490.0
+        ],
+        "bounds": [
+          -30.0,
+          0.0,
+          0.0,
+          20.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          45,
+          596.043
+        ],
+        "sharp hidden": [
+          23,
+          364.157
+        ],
+        "bounds": [
+          -19.799,
+          -40.0083,
+          56.5685,
+          16.3299
+        ]
+      }
+    }
+  }
+}

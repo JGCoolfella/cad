@@ -34,6 +34,10 @@ export interface UiHooks {
   newFile: () => void;
   /** File > New > Assembly (native app). */
   newAssembly: () => void;
+  /** File > New > Drawing (the native engine, H2a). */
+  newDrawing: () => void;
+  /** File > Make Drawing from Part: the open part, saved, in a new drawing (H2a). */
+  makeDrawing: () => void;
   openFile: () => void;
   /** Insert Components: pick a part or assembly file and add it (native app). */
   insertComponent: () => void;
@@ -118,6 +122,64 @@ function setTool(c: Ctx, t: SketchTool | null) {
 
 const todo = (id: string, label: string, icon?: string, tip?: string): Command => ({ id, label, icon, tip: tip ?? label, run: () => {}, todo: true });
 
+/** Drawings need the native engine (hidden-line removal): the desktop app and the browser
+ * version, including its three.js fallback (the sheet is drawn on a 2D canvas). The
+ * Electron app has none: greyed there. */
+export const drawingsAvailable = () => isNative();
+export const DRAWINGS_NOTE = "Drawings need the OpenCAD desktop app or the browser version.";
+/** A drawing is open and no PropertyManager or dialog is. */
+const inDrw = (c: Ctx) => drawingsAvailable() && !!c.app.drw && !c.app.drw.pm && !c.app.sheetDialog;
+
+/** The drawing's commands (H2a): View Layout, Annotation and Sheet Format tabs. The views
+ * and annotations of later packages are listed greyed, as SOLIDWORKS lays them out. */
+const DRAWING_COMMANDS: Command[] = [
+  {
+    id: "drw.standard3View",
+    label: "Standard 3 View",
+    icon: "standard3View",
+    tip: "Adds three standard, orthogonal views of a part: the front view and the two views projected from it, placed by the sheet's type of projection.",
+    run: (c) => c.app.drw?.openStandard3(c.app.drw.doc.models.map((m) => c.app.drw!.models[m.id]?.path ?? m.absPath ?? m.path)),
+    enabled: inDrw,
+  },
+  todo("drw.modelView", "Model View", "modelView", "Adds an orthographic or named view based on an existing part or assembly."),
+  todo("drw.projectedView", "Projected View", "projectedView", "Adds a projected view by unfolding a new view from an existing view."),
+  todo("drw.auxiliaryView", "Auxiliary View", "projectedView", "Adds a view by unfolding a new view from a linear entity (edge, sketch entity, and so on)."),
+  todo("drw.sectionView", "Section View", "sectionView", "Adds a section view by cutting the parent view with a section line."),
+  todo("drw.detailView", "Detail View", "detailView", "Adds a detail view to show a portion of a view, usually at an enlarged scale."),
+  todo("drw.brokenView", "Break", "brokenView", "Adds a break line to a selected view."),
+  todo("drw.breakoutSection", "Broken-out Section", "sectionView", "Adds a broken-out section to an exposed a part of a view."),
+  todo("drw.cropView", "Crop View", "cropView", "Crops a view to a closed sketch profile."),
+  todo("drw.alternatePosition", "Alternate Position View", "drawingView", "Adds a view superimposed on an existing view to show a different position of an assembly."),
+  todo("drw.editSheetFormat", "Edit Sheet Format", "sheetFormat", "Edits the sheet format: the border, the title block and their text."),
+  {
+    id: "drw.sheetProperties",
+    label: "Sheet Properties...",
+    icon: "sheet",
+    tip: "Edits the sheet's name, scale, type of projection and sheet format/size.",
+    run: (c) => {
+      c.app.sheetDialog = { mode: "props" };
+      c.app.changed();
+    },
+    enabled: inDrw,
+  },
+  todo("ann.smartDimension", "Smart Dimension", "smartDimension", "Creates a dimension for one or more selected entities."),
+  todo("ann.modelItems", "Model Items", "annotations", "Imports dimensions, annotations and reference geometry from the model into the selected view."),
+  todo("ann.note", "Note", "text", "Inserts a note."),
+  todo("ann.balloon", "Balloon", "annotations", "Inserts a balloon."),
+  todo("ann.autoBalloon", "Auto Balloon", "annotations", "Adds balloons for all components in the selected views."),
+  todo("ann.surfaceFinish", "Surface Finish", "annotations", "Adds a surface finish symbol."),
+  todo("ann.weldSymbol", "Weld Symbol", "annotations", "Adds a weld symbol on the selected edge or face."),
+  todo("ann.holeCallout", "Hole Callout", "hole", "Adds a hole callout."),
+  todo("ann.gtol", "Geometric Tolerance", "annotations", "Adds a geometric tolerance symbol."),
+  todo("ann.datumFeature", "Datum Feature", "annotations", "Attaches a datum feature symbol to a selected surface or edge."),
+  todo("ann.datumTarget", "Datum Target", "annotations", "Attaches a datum target and symbol to a model face or edge."),
+  todo("ann.centerMark", "Center Mark", "annotations", "Adds a center mark to circles or arcs."),
+  todo("ann.centerline", "Centerline", "annotations", "Adds centerlines to views or selected entities."),
+  todo("ann.areaHatch", "Area Hatch/Fill", "annotations", "Adds an area hatch or fill pattern to a face or closed sketch profile."),
+  todo("ann.revisionCloud", "Revision Cloud", "annotations", "Adds a revision cloud to the sheet."),
+  todo("ann.tables", "Tables", "annotations", "Inserts a bill of materials, hole table, revision table or general table."),
+];
+
 const RELATION_TIPS: [RelationType, string, string][] = [
   ["horizontal", "Make Horizontal", "Adds a horizontal relation to the selection(s)."],
   ["vertical", "Make Vertical", "Adds a vertical relation to the selection(s)."],
@@ -189,11 +251,29 @@ export const COMMANDS: Command[] = [
     run: (c) => c.ui.newAssembly(),
     enabled: () => assembliesAvailable(),
   },
+  {
+    id: "file.newDrawing",
+    label: "New Drawing",
+    icon: "drawing",
+    get tip() {
+      return `Creates a new drawing: views of parts on a sheet.${drawingsAvailable() ? "" : ` ${DRAWINGS_NOTE}`}`;
+    },
+    run: (c) => c.ui.newDrawing(),
+    enabled: () => drawingsAvailable(),
+  },
+  {
+    id: "file.makeDrawing",
+    label: "Make Drawing from Part",
+    icon: "drawing",
+    tip: "Makes a drawing of the open part (saving it first) with its standard three views.",
+    run: (c) => c.ui.makeDrawing(),
+    enabled: (c) => drawingsAvailable() && !c.app.drw && !c.app.asm && !c.app.sketch && !c.app.pm && c.app.doc.features.length > 0,
+  },
   { id: "file.open", label: "Open...", icon: "open", shortcut: "Ctrl+O", run: (c) => c.ui.openFile() },
   { id: "file.save", label: "Save", icon: "save", shortcut: "Ctrl+S", run: (c) => c.ui.saveFile(false) },
   { id: "file.saveAs", label: "Save As...", run: (c) => c.ui.saveFile(true) },
-  { id: "file.exportStep", label: "Export STEP (*.step)", run: (c) => c.ui.exportFile("step"), enabled: (c) => !c.app.asm },
-  { id: "file.exportStl", label: "Export STL (*.stl)", run: (c) => c.ui.exportFile("stl"), enabled: (c) => !c.app.asm },
+  { id: "file.exportStep", label: "Export STEP (*.step)", run: (c) => c.ui.exportFile("step"), enabled: (c) => !c.app.asm && !c.app.drw },
+  { id: "file.exportStl", label: "Export STL (*.stl)", run: (c) => c.ui.exportFile("stl"), enabled: (c) => !c.app.asm && !c.app.drw },
   todo("file.print", "Print...", "print"),
   // ------------------------------------------------------------ edit
   { id: "edit.undo", label: "Undo", icon: "undo", shortcut: "Ctrl+Z", tip: "Reverses the last action.", run: (c) => c.app.undo(), enabled: (c) => c.app.canUndo() },
@@ -206,6 +286,7 @@ export const COMMANDS: Command[] = [
     icon: "delete",
     shortcut: "Delete",
     run: (c) => {
+      if (c.app.drw) return inDrw(c) ? c.app.drw.deleteViews(c.app.drw.selected) : undefined;
       if (c.app.sketch) return c.app.editor?.deleteSelection();
       const id = c.app.selectedFeatureId();
       if (id) c.ui.confirmDelete(id);
@@ -273,7 +354,20 @@ export const COMMANDS: Command[] = [
   { id: "config.designTable", label: "Design Table...", icon: "configuration", tip: "Creates configurations from a table.", todo: true, run: () => {} },
   // ------------------------------------------------------------ view
   { id: "view.redraw", label: "Redraw", shortcut: "Ctrl+R", run: (c) => c.vp?.invalidate() },
-  { id: "view.zoomFit", label: "Zoom to Fit", icon: "zoomFit", shortcut: "F", run: (c) => c.vp?.zoomToFit() },
+  {
+    id: "view.zoomFit",
+    label: "Zoom to Fit",
+    icon: "zoomFit",
+    shortcut: "F",
+    run: (c) => {
+      if (c.app.drw) {
+        // A drawing: the whole sheet (the sheet view fits when it has no camera).
+        c.app.drw.camera = null;
+        return c.app.changed();
+      }
+      c.vp?.zoomToFit();
+    },
+  },
   { id: "view.zoomArea", label: "Zoom to Area", icon: "zoomArea", tip: "Zooms to an area you select with a bounding box.", run: (c) => c.vp?.setViewMode("zoomArea"), checked: (c) => c.vp?.viewMode === "zoomArea" },
   { id: "view.zoomIn", label: "Zoom In", shortcut: "Shift+Z", run: (c) => c.vp?.zoomStep(true) },
   { id: "view.zoomSelection", label: "Zoom to Selection", icon: "zoomSelection", tip: "Zooms to selected entities.", run: (c) => c.vp?.zoomToSelection() },
@@ -642,6 +736,7 @@ export const COMMANDS: Command[] = [
   { id: "tools.options", label: "Options...", icon: "options", run: (c) => c.ui.showOptions() },
   { id: "tools.shortcutBar", label: "Shortcut Bar", shortcut: "S", run: (c) => c.ui.showShortcutBar() },
   { id: "help.about", label: "About OpenCAD", run: (c) => c.ui.showAbout() },
+  ...DRAWING_COMMANDS,
 ];
 
 export const CMD: Record<string, Command> = Object.fromEntries(COMMANDS.map((c) => [c.id, c]));

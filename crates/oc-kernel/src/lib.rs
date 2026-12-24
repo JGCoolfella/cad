@@ -21,6 +21,7 @@
 pub mod error;
 pub mod geom;
 pub mod history;
+pub mod hlr;
 pub mod spec;
 pub mod tolerance;
 pub mod topo;
@@ -29,6 +30,7 @@ pub mod validate;
 pub use error::{KResult, KernelError, OpKind};
 pub use geom::{v3, Axis, Plane, Profile, Region, Segment, Transform, Wire, P3};
 pub use history::{CapEnd, Fate, History, Image, Relation, Source};
+pub use hlr::{Curve2, EdgeClass, Hlr, HlrEdge, HlrItem, HlrSource, HlrView, P2};
 pub use spec::{
     BooleanOp, ChamferEdge, ChamferSize, DraftSpec, FilletEdge, LoftSpec, MeshParams, PrismSpec, Primitive, Radius,
     RevolveSpec, ShellSpec, SweepOrientation, SweepSpec, Taper,
@@ -120,6 +122,11 @@ pub trait Kernel {
     /// welds into a closed surface without tolerances. The result depends only on the body
     /// and `p`, never on meshes made earlier of this or another body.
     fn tessellate(&self, body: &Self::Body, p: &MeshParams) -> KResult<Mesh>;
+    /// Hidden-line removal (drawing views, H2): the items' edges and silhouettes projected
+    /// along `view`, each piece visible or hidden, with what it comes from ([`hlr`]). Items
+    /// hide each other (an assembly view). Deterministic: the same items and view give the
+    /// same edges in the same order.
+    fn hidden_lines(&self, items: &[HlrItem<'_, Self::Body>], view: &HlrView) -> KResult<Hlr>;
 
     // ---- data exchange
     /// Read every body in a STEP file, healed and validated, as one (multi-body) result.

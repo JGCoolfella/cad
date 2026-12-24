@@ -96,7 +96,7 @@ describe("the browser's engine workers (W1b)", () => {
     expect(m.cmd).toBe("app_read_text");
     w.emit({ type: "reply", id: m.id, ok: true, json: bytes('"text"') });
     await expect(r).resolves.toBe("text");
-    expect(["engine_export_to", "asm_save", "app_write_text"].every(isEngineCommand)).toBe(true);
+    expect(["engine_export_to", "asm_save", "drw_views", "drw_save", "app_write_text"].every(isEngineCommand)).toBe(true);
     expect(["view_frame", "app_info", "app_doc"].some(isEngineCommand)).toBe(false);
   });
 

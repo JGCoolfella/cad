@@ -50,7 +50,7 @@ export interface WebEngineOptions {
 
 /** What the engine worker serves (`oc_engine::request::COMMANDS`). */
 export function isEngineCommand(cmd: string) {
-  return cmd.startsWith("engine_") || cmd.startsWith("asm_") || cmd === "app_read_text" || cmd === "app_write_text";
+  return cmd.startsWith("engine_") || cmd.startsWith("asm_") || cmd.startsWith("drw_") || cmd === "app_read_text" || cmd === "app_write_text";
 }
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: unknown) => void };

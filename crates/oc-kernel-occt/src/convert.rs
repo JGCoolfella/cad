@@ -4,7 +4,7 @@ use crate::ffi;
 use oc_kernel::{
     BBox, CapEnd, Check, Curve, EdgeId, EdgeInfo, FaceId, FaceInfo, Fate, History, Image, KernelError, MassProps,
     Mesh, OpKind, Problem, Region, Relation, Segment, Source, Surface, Tolerances, TopoKind, Topology, VertexId, Wire,
-    Axis, P3,
+    Axis, Curve2, EdgeClass, Hlr, HlrEdge, HlrSource, P2, P3,
 };
 
 pub fn tol(t: &Tolerances) -> ffi::Tol {
@@ -241,4 +241,51 @@ pub fn mesh(m: &ffi::MeshOut) -> Mesh {
         faces,
         edges,
     }
+}
+
+pub fn hlr(h: &ffi::HlrOut) -> Hlr {
+    let edges = h
+        .edges
+        .iter()
+        .map(|e| {
+            let p = &e.params;
+            let points: Vec<P2> = e.points.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
+            HlrEdge {
+                class: match e.cls {
+                    0 => EdgeClass::Sharp,
+                    1 => EdgeClass::Smooth,
+                    2 => EdgeClass::Sewn,
+                    _ => EdgeClass::Outline,
+                },
+                visible: e.visible,
+                item: e.item as usize,
+                source: match e.src {
+                    1 => HlrSource::Edge(EdgeId(e.index)),
+                    2 => HlrSource::Face(FaceId(e.index)),
+                    _ => HlrSource::None,
+                },
+                curve: match e.curve {
+                    0 if p.len() >= 4 => Curve2::Line { a: [p[0], p[1]], b: [p[2], p[3]] },
+                    1 if p.len() >= 5 => Curve2::Arc { center: [p[0], p[1]], radius: p[2], start: p[3], end: p[4] },
+                    _ => straight(&points, e.length).unwrap_or(Curve2::Other),
+                },
+                length: e.length,
+                points,
+            }
+        })
+        .collect();
+    Hlr { edges }
+}
+
+/// A curve that projects onto a straight piece (a circle or ellipse seen edge-on) is a line
+/// on the sheet, when it runs from one end to the other once: its length is its chord's.
+fn straight(points: &[P2], length: f64) -> Option<Curve2> {
+    let (a, b) = (*points.first()?, *points.last()?);
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let chord = dx.hypot(dy);
+    let tol = 1e-9 * chord.max(1.0);
+    if chord <= tol || (length - chord).abs() > 1e-7 * chord.max(1.0) {
+        return None;
+    }
+    points.iter().all(|p| ((p[0] - a[0]) * dy - (p[1] - a[1]) * dx).abs() / chord <= tol).then_some(Curve2::Line { a, b })
 }

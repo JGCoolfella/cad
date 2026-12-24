@@ -27,6 +27,8 @@ pub enum OpKind {
     StepWrite,
     /// Native body transfer (`export_native` / `import_native`).
     Transfer,
+    /// Hidden-line removal (`hidden_lines`).
+    HiddenLines,
 }
 
 impl fmt::Display for OpKind {

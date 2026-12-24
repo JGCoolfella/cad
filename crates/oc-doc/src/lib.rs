@@ -13,6 +13,7 @@
 //! Units: millimetres and radians.
 
 mod assembly;
+mod drawing;
 mod canon;
 pub mod config;
 pub mod container;
@@ -28,13 +29,14 @@ mod refs;
 mod sketch;
 
 pub use assembly::*;
+pub use drawing::*;
 pub use config::{Configuration, Configurations, DisplayState, DisplayStates, Look, SketchState, DEFAULT_CONFIGURATION};
 pub use canon::{to_canonical_string, to_pretty_string, CanonError};
 pub use document::*;
 pub use feature::*;
 pub use history::{History, Snapshot, Transaction};
 pub use id::Id;
-pub use io::{canonical, canonicalize_json, load, load_assembly, save, save_assembly, LoadError, Loaded, LoadedAssembly};
+pub use io::{canonical, canonicalize_json, load, load_assembly, load_drawing, save, save_assembly, save_drawing, LoadError, Loaded, LoadedAssembly, LoadedDrawing};
 pub use migrate::{Migration, MigrationError, Migrations, CURRENT_VERSION, MIGRATIONS};
 pub use record::Record;
 pub use refs::*;

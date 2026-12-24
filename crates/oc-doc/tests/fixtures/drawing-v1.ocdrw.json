@@ -1,0 +1,31 @@
+{
+ "format": "opencad-drawing",
+ "version": 1,
+ "name": "block-hole",
+ "units": "MMGS",
+ "models": [
+  {
+   "id": "m1",
+   "kind": "part",
+   "path": "block-hole.ocpart",
+   "absPath": "C:/work/block-hole.ocpart",
+   "config": "Default"
+  }
+ ],
+ "sheets": [
+  {
+   "id": "s1",
+   "name": "Sheet1",
+   "size": { "name": "A3", "width": 420, "height": 297 },
+   "scale": [1, 1],
+   "projection": "first",
+   "format": "iso-a",
+   "views": [
+    { "id": "v1", "name": "Drawing View1", "type": "model", "model": "m1", "orientation": "front", "at": [140, 180] },
+    { "id": "v2", "name": "Drawing View2", "type": "projected", "parent": "v1", "side": "below", "at": [140, 90] },
+    { "id": "v3", "name": "Drawing View3", "type": "projected", "parent": "v1", "side": "right", "at": [260, 180], "scale": [1, 2], "style": "hiddenLinesVisible", "tangent": "removed" }
+   ]
+  }
+ ],
+ "props": { "drafting.standard": "ISO" }
+}

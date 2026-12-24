@@ -27,6 +27,10 @@ import { MatePM, MatePopup } from "../assembly/MatePM";
 import { MovePM } from "../assembly/MovePM";
 import { InterferencePM } from "../assembly/InterferencePM";
 import { FileDialogHost } from "./FileDialog";
+import { SheetView } from "../drawing/SheetView";
+import { DrawingTree } from "../drawing/DrawingTree";
+import { SheetFormatDialog, Standard3ViewPM } from "../drawing/DrawingPM";
+import { DRAWINGS_NOTE, drawingsAvailable } from "../commands/commands";
 
 /** The native Open / Save As dialog (G1a: assemblies need real paths). Null when cancelled. */
 function pickFile(save: boolean, kinds: string[], name?: string) {
@@ -182,6 +186,24 @@ export function Shell({ app }: { app: App }) {
           const n = (parseInt((app.asm?.name ?? "").replace(/\D/g, "")) || 0) + 1;
           app.openAssembly(new AssemblySession(app, newAssembly(n), null));
         }),
+      newDrawing: () => {
+        if (!drawingsAvailable()) return app.flash(DRAWINGS_NOTE, "error");
+        // The part open now is offered to Standard 3 View (SOLIDWORKS lists the open documents).
+        const offer = !app.drw && !app.asm && app.filePath && !app.dirty ? app.filePath : undefined;
+        ui.whenSaved(() => {
+          app.sheetDialog = { mode: "new", offer };
+          app.changed();
+        });
+      },
+      makeDrawing: async () => {
+        if (!drawingsAvailable()) return app.flash(DRAWINGS_NOTE, "error");
+        if (app.drw || app.asm) return;
+        // The drawing refers to the part's file: an unsaved or modified part is saved first.
+        if ((!app.filePath || app.dirty) && !(await ui.saveFile(false))) return;
+        if (!app.filePath) return;
+        app.sheetDialog = { mode: "new", standard3: app.filePath };
+        app.changed();
+      },
       insertComponent: async () => {
         const asm = app.asm;
         if (!asm) return;
@@ -197,8 +219,9 @@ export function Shell({ app }: { app: App }) {
           if (isNative()) {
             // The native app opens by path: assemblies refer to their parts by path.
             try {
-              const path = await pickFile(false, ["open", "part", "assembly", "step"]);
+              const path = await pickFile(false, ["open", "part", "assembly", "drawing", "step"]);
               if (!path) return;
+              if (/\.ocdrw$/i.test(path)) return void (await app.openDrawingFile(path));
               if (/\.ocasm$/i.test(path)) {
                 if (!assembliesAvailable()) return app.flash(assembliesNote(), "error");
                 return app.openAssembly(await openAssembly(app, path));
@@ -224,6 +247,11 @@ export function Shell({ app }: { app: App }) {
           }
         }),
       saveFile: async (as) => {
+        if (app.drw) {
+          const d = app.drw;
+          const path = !as && d.path ? d.path : await pickFile(true, ["drawing"], `${d.name}.ocdrw`).catch(() => null);
+          return path ? d.save(path) : false;
+        }
         if (app.asm) {
           const a = app.asm;
           const path = !as && a.path ? a.path : await pickFile(true, ["assembly"], `${a.name}.ocasm`).catch(() => null);
@@ -261,6 +289,7 @@ export function Shell({ app }: { app: App }) {
         return true;
       },
       exportFile: async (fmt) => {
+        if (app.drw) return;
         if (isNative()) {
           // The native app exports through the Save As dialog, to a path (as SOLIDWORKS).
           try {
@@ -331,7 +360,7 @@ export function Shell({ app }: { app: App }) {
     const onKey = (e: KeyboardEvent) => {
       if (dialog || deleteId || saveAsk) return;
       const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
-      if (e.key === " " && !typing) {
+      if (e.key === " " && !typing && !app.drw) {
         e.preventDefault();
         const v = ctxRef.current.vp;
         if (e.ctrlKey && v) {
@@ -385,7 +414,14 @@ export function Shell({ app }: { app: App }) {
   const sketchSel = app.sketch && !app.pm && app.selection.some((s) => s.kind === "skEntity" || s.kind === "skPoint");
   // The ConfigurationManager tab (G1e) while no PropertyManager is open.
   const configTab = app.leftTab === "config" && !app.pm && !app.asm?.inPM && !sketchSel;
-  const leftContent = configTab ? (
+  const drw = app.drw;
+  const leftContent = drw ? (
+    drw.pm ? (
+      <Standard3ViewPM app={app} session={drw} />
+    ) : (
+      <DrawingTree app={app} session={drw} />
+    )
+  ) : configTab ? (
     <ConfigurationManager
       app={app}
       ctx={ctx}
@@ -476,14 +512,16 @@ export function Shell({ app }: { app: App }) {
           }}
         >
           <div className="gl-host" ref={host} />
+          {drw && <SheetView app={app} session={drw} />}
           {noGraphics && (
             <div className="no-graphics" role="alert">
               {noGraphics}
             </div>
           )}
-          <HeadsUpToolbar app={app} ctx={ctx} />
-          {app.opt("general.confirmationCorner") !== false && <ConfirmationCorner app={app} ctx={ctx} />}
-          {app.pm || app.asm?.inPM ? <FlyoutTree app={app} ctx={ctx} /> : <Breadcrumbs app={app} />}
+          {!drw && <HeadsUpToolbar app={app} ctx={ctx} />}
+          {!drw && app.opt("general.confirmationCorner") !== false && <ConfirmationCorner app={app} ctx={ctx} />}
+          {drw ? null : app.pm || app.asm?.inPM ? <FlyoutTree app={app} ctx={ctx} /> : <Breadcrumbs app={app} />}
+          {drw?.computing && <div className="rebuilding">Updating views…</div>}
           {app.asm?.matePM && app.asm.matePM.picks.length === 2 && !app.asm.matePM.popupClosed && !app.asm.matePM.picks.some((p) => p.missing) && (
             <MatePopup app={app} x={lastPress.current[0]} y={lastPress.current[1]} />
           )}
@@ -548,23 +586,44 @@ export function Shell({ app }: { app: App }) {
         </div>
       </div>
       <div className="bottomtabs">
-        <span className="on">Model</span>
-        <span className="muted">3D Views</span>
+        {drw ? (
+          drw.doc.sheets.map((sh) => (
+            <span key={sh.id} className={sh.id === drw.sheetId ? "on" : ""} data-sheet-tab={sh.name}>
+              {sh.name}
+            </span>
+          ))
+        ) : (
+          <>
+            <span className="on">Model</span>
+            <span className="muted">3D Views</span>
+          </>
+        )}
       </div>
       <div className="statusbar">
         <span>OpenCAD — parametric 3D CAD</span>
         <span className="grow" />
         {app.sketch && <CursorCoord app={app} />}
         {status && <span className={`sk-status ${an!.status}`}>{status}</span>}
-        <span>{app.sketch ? "Editing Sketch" : app.asm ? "Editing Assembly" : "Editing Part"}</span>
+        <span>{drw ? `Editing ${drw.sheet().name}` : app.sketch ? "Editing Sketch" : app.asm ? "Editing Assembly" : "Editing Part"}</span>
         {app.asm?.built && <span title="Degrees of freedom of the assembly">{app.asm.built.dof} DOF</span>}
-        <span>{app.doc.units}</span>
+        {drw && <span title="Sheet scale">{`${drw.sheet().scale[0]}:${drw.sheet().scale[1]}`}</span>}
+        <span>{drw ? drw.doc.units : app.doc.units}</span>
         {app.result && <span className="muted" title="Last rebuild time">{app.result.timeMs.toFixed(0)} ms</span>}
       </div>
       {ctxMenu && <ContextMenu x={ctxMenu.x} y={ctxMenu.y} spec={ctxMenu.spec} ctx={ctx} onClose={() => setCtxMenu(null)} />}
       {ctxBar && !ctxMenu && <ContextToolbar x={ctxBar.x} y={ctxBar.y} rows={ctxBar.rows} ctx={ctx} onClose={() => setCtxBar(null)} />}
       {compProps && app.asm && <ComponentPropsDialog app={app} id={compProps} onClose={() => setCompProps(null)} />}
       {app.configDialog && <ConfigDialog app={app} />}
+      {app.sheetDialog && (
+        <SheetFormatDialog
+          app={app}
+          state={app.sheetDialog}
+          onClose={() => {
+            app.sheetDialog = null;
+            app.changed();
+          }}
+        />
+      )}
       {deleteId && <ConfirmDeleteDialog app={app} id={deleteId} onClose={() => setDeleteId(null)} />}
       {saveModified && (
         <SaveModifiedDialog

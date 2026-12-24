@@ -14,7 +14,7 @@ use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 
 use crate::canon::{self, CanonError, J};
-use crate::{AssemblyDocument, MigrationError, Migrations, PartDocument, ASM_CURRENT_VERSION, ASM_FORMAT, ASM_MIGRATIONS, CURRENT_VERSION, FORMAT, MIGRATIONS};
+use crate::{AssemblyDocument, DrawingDocument, MigrationError, Migrations, PartDocument, ASM_CURRENT_VERSION, ASM_FORMAT, ASM_MIGRATIONS, CURRENT_VERSION, DRW_CURRENT_VERSION, DRW_FORMAT, DRW_MIGRATIONS, FORMAT, MIGRATIONS};
 
 /// Why a document could not be loaded.
 #[derive(Clone, Debug, PartialEq)]
@@ -25,6 +25,8 @@ pub enum LoadError {
     NotAPart(String),
     /// Well-formed JSON, but not an OpenCAD assembly.
     NotAnAssembly(String),
+    /// Well-formed JSON, but not an OpenCAD drawing.
+    NotADrawing(String),
     Migration(MigrationError),
     /// Does not match the schema (missing field, wrong type, unknown enum value).
     Schema {
@@ -45,6 +47,7 @@ impl Display for LoadError {
             LoadError::Syntax(m) => write!(f, "not valid JSON: {m}"),
             LoadError::NotAPart(m) => write!(f, "not an OpenCAD part: {m}"),
             LoadError::NotAnAssembly(m) => write!(f, "not an OpenCAD assembly: {m}"),
+            LoadError::NotADrawing(m) => write!(f, "not an OpenCAD drawing: {m}"),
             LoadError::Migration(e) => e.fmt(f),
             LoadError::Schema { path, message } => write!(f, "{path}: {message}"),
             LoadError::Lossy { path, file, model } => {
@@ -105,6 +108,30 @@ pub fn load_assembly_with(text: &str, migrations: &Migrations<'_>) -> Result<Loa
 
 /// An assembly's `document.json` text (canonical member order, one-space indent).
 pub fn save_assembly(doc: &AssemblyDocument) -> Result<String, CanonError> {
+    canon::to_pretty_string(doc, 1)
+}
+
+/// A loaded drawing and the schema version its file had.
+#[derive(Clone, Debug)]
+pub struct LoadedDrawing {
+    pub doc: DrawingDocument,
+    pub source_version: u32,
+}
+
+/// Reads a drawing's `document.json` saved by any supported version.
+pub fn load_drawing(text: &str) -> Result<LoadedDrawing, LoadError> {
+    load_drawing_with(text, &DRW_MIGRATIONS)
+}
+
+/// [`load_drawing`] with another migration registry (tests).
+pub fn load_drawing_with(text: &str, migrations: &Migrations<'_>) -> Result<LoadedDrawing, LoadError> {
+    assert_eq!(migrations.current, DRW_CURRENT_VERSION, "a migration registry must end at the current version");
+    let (doc, source_version) = load_typed(text, DRW_FORMAT, migrations, LoadError::NotADrawing)?;
+    Ok(LoadedDrawing { doc, source_version })
+}
+
+/// A drawing's `document.json` text (canonical member order, one-space indent).
+pub fn save_drawing(doc: &DrawingDocument) -> Result<String, CanonError> {
     canon::to_pretty_string(doc, 1)
 }
 

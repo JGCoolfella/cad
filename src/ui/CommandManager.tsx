@@ -80,6 +80,35 @@ const ASM_TABS: Record<string, Item[]> = {
   Evaluate: [{ big: "eval.measure" }, { big: "eval.massProps" }, { big: "asm.interference" }],
 };
 
+/** The drawing document's tabs (H2a). */
+const DRW_TABS: Record<string, Item[]> = {
+  "View Layout": [
+    { big: "drw.standard3View" },
+    { big: "drw.modelView" },
+    { big: "drw.projectedView" },
+    { big: "drw.auxiliaryView" },
+    { big: "drw.sectionView" },
+    { big: "drw.detailView" },
+    { stack: ["drw.brokenView", "drw.breakoutSection", "drw.cropView"] },
+    { big: "drw.alternatePosition" },
+  ],
+  Annotation: [
+    { big: "ann.smartDimension" },
+    { big: "ann.modelItems" },
+    "|",
+    { big: "ann.note" },
+    { big: "ann.balloon" },
+    { big: "ann.autoBalloon" },
+    { stack: ["ann.surfaceFinish", "ann.weldSymbol", "ann.holeCallout"] },
+    { stack: ["ann.gtol", "ann.datumFeature", "ann.datumTarget"] },
+    "|",
+    { stack: ["ann.centerMark", "ann.centerline", "ann.areaHatch"] },
+    { big: "ann.revisionCloud" },
+    { big: "ann.tables" },
+  ],
+  "Sheet Format": [{ big: "drw.editSheetFormat" }, { big: "drw.sheetProperties" }],
+};
+
 const QUICK = [["home", "file.new"], ["file.save", "edit.undo"], ["file.open", "edit.redo"], ["edit.rebuild", "tools.options"]];
 
 export function CommandManager({ app, ctx }: { app: App; ctx: Ctx }) {
@@ -92,8 +121,8 @@ export function CommandManager({ app, ctx }: { app: App; ctx: Ctx }) {
   }
   // Editing a part in an assembly (G1d): the part's tabs and the Assembly tab's Edit Component.
   const inCtx = !app.asm && !!app.asmStack[app.asmStack.length - 1]?.context;
-  const tabs = app.asm ? ASM_TABS : inCtx ? { ...TABS, Assembly: [{ big: "asm.editComponent" }] as Item[] } : TABS;
-  if (!tabs[tab]) setTab(app.asm ? "Assembly" : "Features");
+  const tabs = app.drw ? DRW_TABS : app.asm ? ASM_TABS : inCtx ? { ...TABS, Assembly: [{ big: "asm.editComponent" }] as Item[] } : TABS;
+  if (!tabs[tab]) setTab(app.drw ? "View Layout" : app.asm ? "Assembly" : "Features");
   const cell = (c: Cell, mode: Mode, key: string | number) => (typeof c === "string" ? <CmdBtn key={key} id={c} ctx={ctx} mode={mode} /> : <FlyBtn key={key} k={c.fly} ctx={ctx} mode={mode} />);
   return (
     <div className="cmdmgr">

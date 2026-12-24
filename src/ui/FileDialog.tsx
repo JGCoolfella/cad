@@ -17,16 +17,17 @@ import { Workspace, enginePath, picker, workspace, workspacePath, type Entry, ty
 
 /** The file types offered, as the native dialog's (`crates/oc-app/src/dialog.rs`). */
 const TYPES: Record<string, { label: string; ext: string[] }> = {
-  open: { label: "OpenCAD Files (*.ocpart; *.ocasm; *.step; *.stp)", ext: ["ocpart", "ocasm", "step", "stp"] },
+  open: { label: "OpenCAD Files (*.ocpart; *.ocasm; *.ocdrw; *.step; *.stp)", ext: ["ocpart", "ocasm", "ocdrw", "step", "stp"] },
   part: { label: "OpenCAD Part (*.ocpart)", ext: ["ocpart"] },
   assembly: { label: "OpenCAD Assembly (*.ocasm)", ext: ["ocasm"] },
+  drawing: { label: "OpenCAD Drawing (*.ocdrw)", ext: ["ocdrw"] },
   step: { label: "STEP AP203/214/242 (*.step; *.stp)", ext: ["step", "stp"] },
   stl: { label: "STL (*.stl)", ext: ["stl"] },
 };
 const ALL = { label: "All Files (*.*)", ext: [] as string[] };
 
 /** The extension a saved file gets when its name has none (the native dialog's `lpstrDefExt`). */
-const defaultExt = (kinds: string[]) => ({ assembly: "ocasm", step: "step", stl: "stl" })[kinds[0] as "assembly"] ?? "ocpart";
+const defaultExt = (kinds: string[]) => ({ assembly: "ocasm", drawing: "ocdrw", step: "step", stl: "stl" })[kinds[0] as "assembly"] ?? "ocpart";
 
 const parent = (dir: string) => dir.split("/").slice(0, -1).join("/");
 const extOf = (name: string) => (/\.([^./]+)$/.exec(name)?.[1] ?? "").toLowerCase();
@@ -220,7 +221,7 @@ function FileDialog({ ws, req, done }: { ws: Workspace; req: PickRequest; done: 
               }}
             >
               <span className="fd-name">
-                <Icon name={e.folder ? "folder" : extOf(e.name) === "ocasm" ? "assembly" : "part"} size={14} /> {e.name}
+                <Icon name={e.folder ? "folder" : extOf(e.name) === "ocasm" ? "assembly" : extOf(e.name) === "ocdrw" ? "drawing" : "part"} size={14} /> {e.name}
               </span>
               <span className="muted">{e.folder ? "" : new Date(e.modified).toLocaleString()}</span>
               <span className="muted">{e.folder ? "" : size(e.size)}</span>

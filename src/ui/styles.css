@@ -487,3 +487,15 @@ table.units tr.sec td { font-weight: 600; background: #fafafa; }
 .fd-error { margin: 0 10px 6px; padding: 4px 8px; border: 1px solid #e0a0a0; background: #fff3f3; color: #a01010; white-space: pre-line; }
 .fd-foot { display: flex; align-items: flex-end; justify-content: space-between; border-top: 1px solid var(--border2); }
 .fd-ws { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 8px 10px; }
+
+/* Drawings (H2a): the sheet over the graphics area, the Sheet Format/Size dialog. */
+.sheet-view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; z-index: 1; cursor: default; touch-action: none; }
+.sheet-dialog { display: flex; flex-direction: column; gap: 6px; min-width: 300px; }
+.sheet-dialog .indent { margin-left: 20px; }
+.sheet-dialog .sheet-sizes { margin-left: 20px; min-height: 9em; }
+.sheet-dialog .sheet-custom { display: flex; gap: 12px; }
+.sheet-dialog .sheet-custom input { width: 6em; }
+.sheet-dialog .sheet-props { display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; border-bottom: 1px solid #ddd; }
+.sheet-dialog fieldset { border: 1px solid #ddd; padding: 4px 8px; display: flex; gap: 12px; }
+.pm-message { font-size: 12px; color: #333; }
+.pm-label { font-size: 12px; margin: 2px 0; }
