@@ -51,8 +51,8 @@ pub(crate) fn split(p: &Problem) -> Split {
     // Group of each root, in order of the lowest floating body; `n` is the constants' key.
     let mut index: Vec<usize> = vec![usize::MAX; n + 1];
     let mut groups: Vec<(Vec<usize>, Vec<usize>)> = vec![];
-    for b in 0..n {
-        if p.bodies[b].fixed {
+    for (b, body) in p.bodies.iter().enumerate() {
+        if body.fixed {
             continue;
         }
         let r = find(&mut parent, b);

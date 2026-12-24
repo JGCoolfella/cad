@@ -93,17 +93,24 @@ jobs:
           export OCCT_DIR="$GITHUB_WORKSPACE/oi"
           # Git Bash's /usr/bin/link (coreutils) would shadow MSVC's link.exe.
           if [ "$RUNNER_OS" = "Windows" ]; then rm -f /usr/bin/link.exe; fi
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo test --workspace 2>&1 | tee test.txt
-          status=${PIPESTATUS[0]}
+          crates=(--workspace)
+          # The desktop app needs GTK and WebKitGTK on Linux, where it isn't released.
+          if [ "$RUNNER_OS" = "Linux" ]; then crates+=(--exclude oc-app); fi
+          # The runners have the newest Rust, whose clippy may have new rules: the tests run
+          # all the same, and one run lists everything that fails.
+          lint=0
+          tests=0
+          cargo clippy "${crates[@]}" --all-targets --keep-going -- -D warnings || lint=$?
+          cargo test "${crates[@]}" --no-fail-fast 2>&1 | tee test.txt || tests=$?
           {
             echo "## Engine ${{ matrix.name }}"
             echo
             echo "- OCCT ${OCCT_VERSION}: cache ${{ steps.occt.outputs.cache-matched-key || 'miss (built)' }}"
             echo "- $(rustc --version)"
+            echo "- Exit codes: clippy $lint, tests $tests"
             echo
             echo '```'
-            grep -E "^test result|Running|FAILED|panicked" test.txt
+            grep -E "^test result|Running|FAILED|panicked" test.txt || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          exit $status
+          [ "$lint" = 0 ] && [ "$tests" = 0 ]

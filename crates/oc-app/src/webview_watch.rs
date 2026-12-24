@@ -12,6 +12,8 @@
 //! - Others (GPU, utility processes): WebView2 starts them again itself; logged.
 //!
 //! Every failure is written to standard error and to the stuck-state dump (`crate::diag`).
+// Only WebView2 reports these failures; elsewhere this is compiled for its tests.
+#![cfg_attr(not(windows), allow(dead_code))]
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::WebviewWindow;
 
