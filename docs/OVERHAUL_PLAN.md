@@ -592,8 +592,8 @@ The current app becomes the reference the new engine must match.
       calls (2–11 % of a 10,000-component assembly's pieces are visible); in the browser HLR
       on the host workers (one thread there now); draft quality only if still needed.
       Smaller view commands: break / default alignment, Lock View Position, Copy Sheet and
-      dragging views between sheets, Open Part/Assembly from a view (with M1's tabs), Create
-      multiple views. Can run beside H2c–H2e.
+      dragging views between sheets, Create multiple views. After H2c (owner, 2026-12-24); can
+      run beside H2d and H2e.
   - [ ] **H2c (L) Dimensions and annotations.** References by persistent names through HLR
     sources; Smart Dimension on views (linear, radial, diameter, angular), Model Items, Note,
     Center Mark, Centerline, dangling annotations when the model changes, Document
@@ -853,9 +853,9 @@ inside a track in order. Sizes as in section 6; an L package may be split when i
     10. *Electron* keeps one document: there the same calls replace the open document, after
        asking, as before.
   - [x] **M1a (L) Document tabs**: everything above except split view — **done 2026-12-24
-    (section 8), not merged.**
+    (section 8), released in 0.12.0.**
   - [ ] **M1b (M) Split view** (two documents side by side) and the 2- and 4-viewport layouts
-    of one document. Needs several scenes and cameras per frame in `oc-view`; the documents'
+    of one document. After M2 and M3 (owner, 2026-12-24). Needs several scenes and cameras per frame in `oc-view`; the documents'
     own views and the meshes shared between them are there since M1a.
 - [ ] **M2 (M–L) Sessions, recovery and recent documents.** After M1.
   - Browser: the session survives a reload or a browser restart: the open tabs, the active
@@ -6500,3 +6500,59 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
       Electron smoke. Not run: Firefox, the installer, `web:relink`.
       `web-check --no-build` reuses the site last copied to `target/web-check/dist`: build again
       after an engine change, or it checks the old engine (it did here, once).
+- 2026-12-24 **M1a, H2b1, H1b and M5a: review and owner decisions.**
+  - **Merged** on `review/0.12.0` in that order. Where the packages meet, beyond Git's conflicts:
+    - *Drawings in tabs.* A drawing opens in its own tab. Its models are built with a file cache
+      of their own: without it, drawing a part whose id is also that of a component resolved
+      that component of the assembly in front (`a_drawing_leaves_the_open_assembly_as_it_was`,
+      failing before). A tab that comes to the front asks which views still hold and respects
+      Allow auto-update, instead of computing all of them. Model View, Standard 3 View and the
+      View Palette offer the other open documents; Open Part/Assembly from a view shows the
+      model's tab. A drawing edited while it is saved keeps the edit, and only the views that
+      were up to date count as such afterwards.
+    - *Measure and Mass Properties in tabs.* Both belong to the window and show the document in
+      front, as SOLIDWORKS leaves Measure open between documents. Measure's answer keeps the
+      document it is of, so another tab's values are never shown, nor an answer that comes after
+      the switch (`src/app/measureTool.test.ts`). Hidden over a drawing until H2c.
+    - *Fillet, Chamfer and Shell in tabs.* The current row of a box belongs to the document; a
+      preview's highlight and message go to the document that asked.
+    - `tabs.js` covers all of it: the drawing's offers and Open Part/Assembly, Measure and Mass
+      Properties over a part, an assembly and a drawing.
+  - **Found at the review and fixed.** With hidden lines visible, a block's outline looked
+    dashed: its back edges lie exactly under its front ones and were drawn on top. Hidden lines
+    are now drawn only where nothing else is (`src/drawing/overlap.ts`, `overlap.test.ts`).
+    Checked by brute force on the engine's own pieces, all corpus parts and assemblies in four
+    views (76 views, 2,411 hidden pieces: 1,549 not drawn, 49 in part): no point of a hidden
+    line is missing, no line or arc is drawn twice. Curves that overlap only in part (some
+    ellipses in isometric views) stay whole.
+  - **Review (2026-12-24),** re-run independently, one check window at a time:
+    - Each branch alone: Rust 354 (M1a), 357 (H2b1), 357 (H1b) and 367 (M5a) passed, 0 failed;
+      clippy, typecheck and unit tests clean. M1a before its save fix and M5a before its final
+      commits; both are in the merged runs below.
+    - Merged: Rust 394 passed, 0 failed, 18 ignored (`OC_RENDER_REQUIRE_GPU=1`); clippy clean.
+      Typecheck, vitest 260/260, `npm run build`. `test:wasm` 323 passed, 0 failed, 19 ignored;
+      `test:web-engine` and `web:render-smoke` pass.
+    - Desktop app: `--smoke`, `--corpus` `corpusDiffs: []`, `picking`, `configurations`,
+      `assembly`, `lod`, `scale`, `massprops`, `measure`, `drawing`, `drawing-views`, `fillets`,
+      `tabs`, `tabs-scale`, each on its first run. Electron `--smoke` 7 faces, no errors.
+    - Edge (WebGPU): `smoke`, `corpus` `corpusDiffs: []`, `picking`, `engine`, `assembly`,
+      `configurations`, `files`, `lod`, `scale`, `massprops`, `measure`, `drawing`,
+      `drawing-views`, `fillets`, `tabs`. Firefox: `smoke`, `corpus`, `picking`, `files`.
+    - Switching tabs in the merged app: 95 ms to the 10,000-component assembly, 17 ms to its
+      part, 11 ms between parts (M1a alone: 86, 16 and 12).
+    - M5a's changed expected values (H12, H13, `shell-outward`) come from closed forms and
+      follow the owner's decision on sharp walls: accepted.
+  - **Owner decisions (2026-12-24, "Merge and release", accepting the reviewer's
+    recommendations; M5's four were decided with its session, in the entry above).**
+    - M1: 1. tabs have Alt+1…9, the standard views keep Ctrl+1…8, and an option swaps them;
+      2. closing a modified document that another open one shows asks; 3. split view (M1b)
+      comes after M2 and M3.
+    - H2b: 1. Make Drawing opens the View Palette, Standard 3 View as an option; 2. New Drawing
+      starts Model View; 3. views update when the window comes to the front; 4. cached views
+      are trusted only by the engine build that wrote them; 5. H2c (dimensions) before H2b2.
+    - H1b: 1.–6. stay as built (the names of the results until compared on screen; the minimum
+      distance where a condition has no meaning, with a note; a third point begins again; acute
+      angle, unsigned deltas and trailing zeros as defaults; Mass Properties follows the
+      selection; Esc clears the selection first); 7. Measure in drawings with H2c, reference
+      geometry of components with the next assembly package, the rest when asked for.
+    - Released as 0.12.0.
