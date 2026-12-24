@@ -6180,8 +6180,12 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
       that differed from the file's cache are now resolved for the rest of the session
       (`Cache::strayed`), inside sub-assemblies too. Three tests in
       `oc-asm/tests/assembly.rs`; two of them failed before their fixes.
-    - An edit made while its file was being written counted as saved. It stays unsaved now
-      (parts; for assemblies see the follow-up).
+    - An edit made while its document was being saved was lost: a part counted as saved, an
+      assembly or drawing was replaced by the document the engine returned (older than M1). The
+      edit now stays, unsaved, and only the references' paths are taken from what was written
+      (`afterSave`); the same for a component saved with its assembly. Closing with Save asks
+      again when that happens. `src/app/saving.test.ts` (4 tests, all failing before) and part
+      7 of `tabs.js`.
     - File names that differ in case are two files in the browser's workspace; the tabs took
       them for one, as Windows does.
   - **Deviations from the M1 entry.**
@@ -6198,18 +6202,14 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
     in other documents. Saving onto a file open in another tab is refused.
     `Documents.record()` has the front tab's camera as of the last switch (M2 stores the live
     one).
-  - **Follow-up (older than M1, not fixed here).** An edit made while an assembly is being
-    saved is lost: `AssemblySession.save` replaces the document with the one the engine
-    returns. Found by reading the code, not reproduced; a large assembly takes long enough to
-    save for it to happen.
   - **Checks.**
     - Rust: 354 passed, 0 failed, 18 ignored (`OC_RENDER_REQUIRE_GPU=1`); clippy clean.
       `test:wasm` 283 passed, 0 failed, 19 ignored; `test:web-engine` passes.
-    - Typecheck, vitest 214/214 (20 for the document manager), `npm run build`,
+    - Typecheck, vitest 218/218 (24 for the document manager and saving), `npm run build`,
       `npm run build:web`.
-    - Desktop app: `tabs` (60 checks), `smoke`, `corpus` (equals the oracle), `picking`,
+    - Desktop app: `tabs` (65 checks), `smoke`, `corpus` (equals the oracle), `picking`,
       `assembly`, `configurations`, `lod`, `scale`, `massprops`, `drawing`, `tabs-scale` pass.
-    - Browser (Edge, WebGPU): `tabs` (60 checks), `smoke`, `corpus`, `picking`, `assembly`,
+    - Browser (Edge, WebGPU): `tabs` (65 checks), `smoke`, `corpus`, `picking`, `assembly`,
       `configurations`, `files`, `massprops`, `drawing` pass. `web:lod` and `web:scale` were
       not run.
     - Electron `--smoke`: 7 faces, no errors.

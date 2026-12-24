@@ -586,6 +586,8 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   file's cache has is therefore resolved for the rest of the session (`oc_asm::Cache::strayed`;
   by path for one inside a sub-assembly), and a sub-assembly read from memory entirely
   (`cache::EDITED`).
+- **Saving** takes time, and the document can be edited meanwhile: `Documents.saved(file,
+  text)` is told what was written and compares, and `afterSave` keeps such edits.
 - **Openers.** `loadDocument`, `newDocument`, `importStep`, `openAssembly(session)` and
   `openDrawing(session)` replace the front tab's document unless given `{ tab: true }`;
   `openPath` is what the UI uses: a file already open has its tab shown.
