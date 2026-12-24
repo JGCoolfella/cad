@@ -60,6 +60,7 @@ const menuOf = async (name, label) => {
   await wait(80);
   return ok;
 };
+const makeDrawing = a.opt("drawings.makeDrawing");
 try {
   // ---------------------------------------------------------------- 1. three tabs
   const dir = `${cwd}/target/m1`;
@@ -91,10 +92,11 @@ try {
   check("open: the path in capitals is the same file on Windows only", capitals === desktop && docs.tabs.length === 2 && front() === (desktop ? "plate" : "pins"), { capitals, labels: labels(), front: front() });
   if (desktop) await click("pins");
   check("open: opening a file again shows its tab", (await a.openPath(`${dir}/plate.ocpart`)) && docs.tabs.length === 2 && front() === "plate", labels());
-  // Make Drawing from Part.
+  // Make Drawing from Part, inserting Standard 3 View (the default is the View Palette, H2b).
+  a.setOpt("drawings.makeDrawing", "standard3");
   mouse(all(".menu").find((m) => m.firstChild?.textContent === "File"), "mousedown");
   await wait(100);
-  mouse(all(".mi").find((m) => m.textContent.trim() === "Make Drawing from Part"), "click");
+  mouse(all(".mi").find((m) => m.textContent.trim() === "Make Drawing from Part/Assembly"), "click");
   await until(() => !!el('[data-sheet-dialog="new"]'));
   el("[data-sheet-ok]").click();
   await until(() => a.drw?.sheet().views.length === 3);
@@ -189,11 +191,11 @@ try {
   const v1 = D.sheet().views[0];
   D.select([v1.id]);
   await wait(60);
-  const sheet = el("[data-sheet-view]");
-  const area = sheet.getBoundingClientRect();
-  const { width, height } = D.sheet().size;
-  const cam = D.camera ?? { cx: width / 2, cy: height / 2, zoom: Math.min(area.width / (width * 1.08), area.height / (height * 1.08)) };
-  mouse(sheet, "contextmenu", { clientX: area.left + area.width / 2 + (v1.at[0] - cam.cx) * cam.zoom, clientY: area.top + area.height / 2 - (v1.at[1] - cam.cy) * cam.zoom });
+  const sheetView = el("[data-sheet-view]");
+  const area = sheetView.getBoundingClientRect();
+  const paper = D.sheet().size;
+  const sheetCam = D.camera ?? { cx: paper.width / 2, cy: paper.height / 2, zoom: Math.min(area.width / (paper.width * 1.08), area.height / (paper.height * 1.08)) };
+  mouse(sheetView, "contextmenu", { clientX: area.left + area.width / 2 + (v1.at[0] - sheetCam.cx) * sheetCam.zoom, clientY: area.top + area.height / 2 - (v1.at[1] - sheetCam.cy) * sheetCam.zoom });
   await wait(80);
   const openModel = all(".ctx .mi").find((m) => m.textContent.trim() === "Open Part/Assembly");
   if (openModel) mouse(openModel, "click");
@@ -434,6 +436,7 @@ try {
 } catch (e) {
   fails.push({ name: "exception", detail: String(e?.stack ?? e) });
 }
+a.setOpt("drawings.makeDrawing", makeDrawing);
 await settle();
 if (fails.length) throw new Error("tabs: " + JSON.stringify(fails));
 return { ok: true, checks: out };
