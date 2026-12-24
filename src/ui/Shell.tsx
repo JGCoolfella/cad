@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { App } from "../app/app";
 import { Viewport } from "../render/viewport";
-import { handleKey } from "../commands/keyboard";
+import { fileKey, type DocumentState, type Unsaved } from "../app/documents";
+import { handleKey, handleTabKey } from "../commands/keyboard";
 import type { Ctx, UiHooks } from "../commands/commands";
 import { useApp } from "./hooks";
 import { TopBar } from "./TopBar";
+import { DocSwitcher, DocTabs } from "./DocTabs";
 import { CommandManager, HeadsUpToolbar } from "./CommandManager";
 import { FeatureTree } from "./FeatureTree";
 import { PropertyManager } from "./PropertyManager";
@@ -21,8 +23,8 @@ import { MassPropsDialog } from "./MassPropsDialog";
 import { Icon } from "./icons";
 import { UNIT_INFO, formatLength } from "../core/units";
 import { saveBlob, openTextFile, saveText } from "./files";
-import { NO_GRAPHICS, assembliesAvailable, assembliesNote, invoke, isNative } from "../native/tauri";
-import { AssemblySession, newAssembly, openAssembly, saveComponent } from "../assembly/session";
+import { NO_GRAPHICS, invoke, isNative } from "../native/tauri";
+import { AssemblySession, newAssembly, saveComponent } from "../assembly/session";
 import { AssemblyTree } from "../assembly/AssemblyTree";
 import { MatePM, MatePopup } from "../assembly/MatePM";
 import { MovePM } from "../assembly/MovePM";
@@ -40,41 +42,8 @@ function pickFile(save: boolean, kinds: string[], name?: string) {
 
 const fileName = (p: string) => p.replace(/\\/g, "/").split("/").pop()!;
 
-/**
- * The modified documents of an assembly session (G1c, Save Modified Documents): the open
- * document, the components opened from the assembly and edited (`overrides`), and the
- * assemblies waiting on `asmStack` with their own edits. Keys: `$current`, `$stack<n>`, or
- * the component's file.
- */
-function modifiedDocs(app: App): ModifiedDoc[] {
-  const docs: ModifiedDoc[] = [];
-  const seen = new Set<string>();
-  const kind = (f: string): ModifiedDoc["kind"] => (/\.ocasm$/i.test(f) ? "assembly" : "part");
-  if (app.dirty || app.asm) {
-    const name = app.asm ? (app.asm.path ? fileName(app.asm.path) : `${app.asm.name}.ocasm`) : app.filePath ? fileName(app.filePath) : `${app.doc.name}.ocpart`;
-    if (app.dirty) docs.push({ key: "$current", name, kind: app.asm ? "assembly" : "part" });
-  }
-  const files = (o: Record<string, string>) =>
-    Object.keys(o).forEach((f) => {
-      if (seen.has(f.toLowerCase())) return;
-      seen.add(f.toLowerCase());
-      docs.push({ key: f, name: fileName(f), kind: kind(f) });
-    });
-  if (app.asm) files(app.asm.overrides);
-  for (let k = app.asmStack.length - 1; k >= 0; k--) {
-    const e = app.asmStack[k];
-    // An edited component file that is the open document is listed once, as `$current`.
-    seen.add(e.file.toLowerCase());
-    files(e.session.overrides);
-    if (e.dirty || Object.keys(e.session.overrides).length) docs.push({ key: `$stack${k}`, name: e.session.path ? fileName(e.session.path) : `${e.session.name}.ocasm`, kind: "assembly" });
-  }
-  return docs;
-}
-
-/** Whether leaving the open document must ask about more than itself. */
-function needsSaveModified(app: App) {
-  return (!!app.asm && Object.keys(app.asm.overrides).length > 0) || app.asmStack.some((e) => e.dirty || Object.keys(e.session.overrides).length > 0);
-}
+/** Save Modified Documents' row for a modified document. */
+const listed = (u: Unsaved, k: number): ModifiedDoc => ({ key: String(k), name: u.title, kind: u.kind });
 
 export function Shell({ app }: { app: App }) {
   useApp(app);
@@ -118,89 +87,116 @@ export function Shell({ app }: { app: App }) {
   const [bgTop, bgBottom] = app.options.colors.background;
   const gfxStyle = bgMode === "plain" ? { background: bgBottom } : bgMode === "gradient" ? { background: `linear-gradient(${bgTop}, ${bgBottom})` } : undefined;
 
-  /**
-   * Saves the documents chosen in Save Modified Documents when leaving: the open part, the
-   * edited components, the assemblies waiting on `asmStack`, the open assembly last. What
-   * was not chosen is discarded with the document. False when a save failed or was
-   * cancelled.
-   */
-  const saveDocs = async (keys: string[]): Promise<boolean> => {
-    const quality = (app.kernel as { quality?: number }).quality ?? 3;
-    const want = new Set(keys);
-    if (want.has("$current") && !app.asm && !(await ui.saveFile(false))) return false;
-    const sessions = [app.asm, ...app.asmStack.map((e) => e.session)].filter((s): s is AssemblySession => !!s);
-    const all: Record<string, string> = {};
-    for (const s of [...sessions].reverse()) Object.assign(all, s.overrides);
+  /** The engine's display quality, for the caches an assembly is saved with. */
+  const quality = () => (app.kernel as { quality?: number }).quality ?? 3;
+
+  /** Saves an open document, asking for its file where it has none (or `as`). False when that
+   * was cancelled or the save failed. */
+  const saveDocument = async (d: DocumentState, as = false): Promise<boolean> => {
+    const me = app.at(d);
+    const old = d.path;
+    const path = !as && old ? old : await pickFile(true, [d.kind], d.title).catch(() => null);
+    if (!path) return false;
+    const other = app.documents.find(path);
+    if (other && other !== d) {
+      app.flash(`${other.title} is open. Close it first, or save under another name.`, "error");
+      return false;
+    }
+    if (d.drw) return d.drw.save(path);
+    if (d.asm) return d.asm.save(path, []);
+    const text = d.text();
     try {
-      for (const [file, text] of Object.entries(all)) {
-        if (!want.has(file)) continue;
-        await saveComponent(file, text, all, quality);
-        sessions.forEach((s) => delete s.overrides[file]);
-      }
+      await invoke("app_write_text", { path, text });
     } catch (e) {
       app.flash(`Save failed: ${(e as Error).message ?? e}`, "error");
       return false;
     }
-    for (let k = app.asmStack.length - 1; k >= 0; k--) {
-      const e = app.asmStack[k];
-      if (!want.has(`$stack${k}`)) continue;
-      const path = e.session.path ?? (await pickFile(true, ["assembly"], `${e.session.name}.ocasm`).catch(() => null));
-      if (!path || !(await e.session.save(path, []))) return false;
-      e.dirty = false;
-    }
-    if (want.has("$current") && app.asm) {
-      const a = app.asm;
-      const path = a.path ?? (await pickFile(true, ["assembly"], `${a.name}.ocasm`).catch(() => null));
-      if (!path || !(await a.save(path, []))) return false;
+    // Saved as another file: the old one keeps what it has on the disk.
+    if (old && old !== path.replace(/\\/g, "/")) app.documents.discard(old);
+    d.filePath = path;
+    app.documents.saved(path, text);
+    d.modified = false;
+    me.flash(`Saved ${d.name}`);
+    app.changed();
+    return true;
+  };
+
+  /** Saves modified documents, each after the ones it shows. False when one was not saved. */
+  const saveUnsaved = async (list: Unsaved[]): Promise<boolean> => {
+    const docs = app.documents;
+    const left = [...list];
+    const uses = (u: Unsaved) => new Set((u.doc ? docs.uses(u.doc) : []).map(fileKey));
+    while (left.length) {
+      const k = left.findIndex((u) => !left.some((o) => o !== u && o.file && uses(u).has(fileKey(o.file))));
+      const [u] = left.splice(Math.max(0, k), 1);
+      if (u.doc) {
+        if (!(await saveDocument(u.doc))) return false;
+        continue;
+      }
+      const text = docs.textOf(u.file!);
+      if (text === undefined) continue;
+      try {
+        await saveComponent(u.file!, text, docs.memory, quality());
+      } catch (e) {
+        app.flash(`Save failed: ${(e as Error).message ?? e}`, "error");
+        return false;
+      }
+      docs.saved(u.file!, text);
     }
     return true;
   };
 
+  /** Save Modified Documents (G1c, M1) for `list`, then `then`: at once when nothing is
+   * modified, not at all on Cancel or when a save fails. What was not saved is lost. */
+  const whenUnsavedSettled = (list: Unsaved[], then: () => void) => {
+    if (!list.length) return then();
+    setSaveModified({
+      mode: "close",
+      docs: list.map(listed),
+      done: (keys) => {
+        setSaveModified(null);
+        if (keys === null) return;
+        if (keys === "discard") return then();
+        void saveUnsaved(list.filter((_, k) => keys.includes(String(k)))).then((ok) => ok && then());
+      },
+    });
+  };
+
   const ui: UiHooks = useMemo(
     () => ({
+      // The Electron app's one document gives way to another; with tabs nothing is left.
       whenSaved: (then) => {
-        // Leaving the document: the assemblies a component was opened from go too.
-        const leave = () => {
-          app.asmStack = [];
-          then();
-        };
-        if (needsSaveModified(app)) {
-          const docs = modifiedDocs(app);
-          setSaveModified({
-            mode: "close",
-            docs,
-            done: (keys) => {
-              setSaveModified(null);
-              if (keys === null) return;
-              if (keys === "discard") return leave();
-              void saveDocs(keys).then((ok) => ok && leave());
-            },
-          });
-          return;
-        }
-        if (app.dirty) setSaveAsk({ then: leave });
-        else leave();
+        if (!app.documents.multiple && app.dirty) setSaveAsk({ then });
+        else then();
       },
-      newFile: () => ui.whenSaved(() => app.newDocument()),
-      newAssembly: () =>
-        ui.whenSaved(() => {
-          const n = (parseInt((app.asm?.name ?? "").replace(/\D/g, "")) || 0) + 1;
-          app.openAssembly(new AssemblySession(app, newAssembly(n), null));
-        }),
+      closeTabs: (tabs) => {
+        const keep = app.opt("tabs.askUsed") === false;
+        whenUnsavedSettled(app.documents.unsavedIn(tabs, keep), () => app.closeDocuments(tabs, keep));
+      },
+      closeWindow: (close) => whenUnsavedSettled(app.documents.unsaved(), close),
+      saveAll: async () => {
+        const list = app.documents.unsaved();
+        if (!(await saveUnsaved(list))) return false;
+        if (list.length) app.flash(`Saved ${list.length === 1 ? list[0].title : `${list.length} documents`}`);
+        app.changed();
+        return true;
+      },
+      saveTab: (d) => (d === app.documents.active ? ui.saveFile(false) : saveDocument(d)),
+      newFile: () => ui.whenSaved(() => app.newDocument({ tab: true })),
+      newAssembly: () => app.openAssembly(new AssemblySession(app, newAssembly(app.nextDocumentNumber("assembly")), null), true, { tab: true }),
       newDrawing: () => {
         if (!drawingsAvailable()) return app.flash(DRAWINGS_NOTE, "error");
         // The part open now is offered to Standard 3 View (SOLIDWORKS lists the open documents).
-        const offer = !app.drw && !app.asm && app.filePath && !app.dirty ? app.filePath : undefined;
-        ui.whenSaved(() => {
-          app.sheetDialog = { mode: "new", offer };
-          app.changed();
-        });
+        const offer = !app.drw && !app.asm && app.filePath ? app.filePath : undefined;
+        app.sheetDialog = { mode: "new", offer };
+        app.changed();
       },
       makeDrawing: async () => {
         if (!drawingsAvailable()) return app.flash(DRAWINGS_NOTE, "error");
         if (app.drw || app.asm) return;
-        // The drawing refers to the part's file: an unsaved or modified part is saved first.
-        if ((!app.filePath || app.dirty) && !(await ui.saveFile(false))) return;
+        // The drawing refers to the part's file, so a part without one is saved first; unsaved
+        // changes are drawn from memory (M1).
+        if (!app.filePath && !(await ui.saveFile(false))) return;
         if (!app.filePath) return;
         app.sheetDialog = { mode: "new", standard3: app.filePath };
         app.changed();
@@ -221,17 +217,7 @@ export function Shell({ app }: { app: App }) {
             // The native app opens by path: assemblies refer to their parts by path.
             try {
               const path = await pickFile(false, ["open", "part", "assembly", "drawing", "step"]);
-              if (!path) return;
-              if (/\.ocdrw$/i.test(path)) return void (await app.openDrawingFile(path));
-              if (/\.ocasm$/i.test(path)) {
-                if (!assembliesAvailable()) return app.flash(assembliesNote(), "error");
-                return app.openAssembly(await openAssembly(app, path));
-              }
-              const text = await invoke<string>("app_read_text", { path });
-              const name = path.replace(/\\/g, "/").split("/").pop()!;
-              if (/\.(step|stp)$/i.test(path)) return app.importStep(text, name);
-              app.loadDocument(text, name);
-              app.filePath = path;
+              if (path) await app.openPath(path);
             } catch (e) {
               app.flash(String((e as Error).message ?? e), "error");
             }
@@ -248,16 +234,30 @@ export function Shell({ app }: { app: App }) {
           }
         }),
       saveFile: async (as) => {
+        const doc = app.tab;
         if (app.drw) {
-          const d = app.drw;
-          const path = !as && d.path ? d.path : await pickFile(true, ["drawing"], `${d.name}.ocdrw`).catch(() => null);
-          return path ? d.save(path) : false;
+          // Its models with unsaved changes are saved with it if the user wants (as SOLIDWORKS).
+          const models = new Set(doc.models.flatMap((m) => [m, ...(app.documents.find(m)?.asm?.unsaved() ?? [])]).map(fileKey));
+          const edited = app.documents.unsaved().filter((u) => u.doc !== doc && u.file && models.has(fileKey(u.file)));
+          if (edited.length) {
+            const keys = await new Promise<string[] | null>((resolve) => {
+              const docs: ModifiedDoc[] = [{ key: "$current", name: doc.title, kind: "drawing", locked: true }, ...edited.map(listed)];
+              setSaveModified({ mode: "save", docs, done: (k) => (setSaveModified(null), resolve(k === "discard" ? null : k)) });
+            });
+            if (!keys || !(await saveUnsaved(edited.filter((_, k) => keys.includes(String(k)))))) return false;
+          }
+          return saveDocument(doc, as);
         }
         if (app.asm) {
           const a = app.asm;
           const path = !as && a.path ? a.path : await pickFile(true, ["assembly"], `${a.name}.ocasm`).catch(() => null);
           if (!path) return false;
-          const edited = Object.keys(a.overrides);
+          const other = app.documents.find(path);
+          if (other && other !== doc) {
+            app.flash(`${other.title} is open. Close it first, or save under another name.`, "error");
+            return false;
+          }
+          const edited = a.unsaved();
           if (!edited.length) return a.save(path);
           // Components opened from the assembly and edited: Save Modified Documents.
           const keys = await new Promise<string[] | null>((resolve) => {
@@ -267,21 +267,8 @@ export function Shell({ app }: { app: App }) {
           if (!keys) return false;
           return a.save(path, edited.filter((f) => keys.includes(f)));
         }
-        if (isNative()) {
-          // The native app saves parts to a path through the Save As dialog (as SOLIDWORKS).
-          const path = !as && app.filePath ? app.filePath : await pickFile(true, ["part"], `${app.doc.name}.ocpart`).catch(() => null);
-          if (!path) return false;
-          try {
-            await invoke("app_write_text", { path, text: app.serialize() });
-          } catch (e) {
-            app.flash(`Save failed: ${(e as Error).message ?? e}`, "error");
-            return false;
-          }
-          app.filePath = path;
-          app.dirty = false;
-          app.flash(`Saved ${app.doc.name}`);
-          return true;
-        }
+        // The native app saves parts to a path through the Save As dialog (as SOLIDWORKS).
+        if (isNative()) return saveDocument(doc, as);
         const h = await saveText(app.serialize(), `${app.doc.name}.ocpart`, as ? null : app.fileHandle);
         if (h === false) return false;
         app.dirty = false;
@@ -359,7 +346,8 @@ export function Shell({ app }: { app: App }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (dialog || deleteId || saveAsk) return;
+      if (dialog || deleteId || saveAsk || saveModified) return;
+      if (handleTabKey(e, ctxRef.current)) return e.preventDefault();
       const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
       if (e.key === " " && !typing && !app.drw) {
         e.preventDefault();
@@ -376,27 +364,33 @@ export function Shell({ app }: { app: App }) {
       if (e.key === "Escape" && ctxRef.current.vp?.selector.visible && !orient) ctxRef.current.vp.showSelector(false);
       if (handleKey(e, ctxRef.current)) e.preventDefault();
     };
+    const onKeyUp = (e: KeyboardEvent) => e.key === "Control" && app.closeSwitcher();
+    const onBlur = () => app.closeSwitcher(false);
     const onMove = (e: MouseEvent) => (mouse.current = { x: e.clientX, y: e.clientY });
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (app.dirty) e.preventDefault();
+      if (app.documents.modified) e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
     window.addEventListener("mousemove", onMove);
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
-  }, [app, dialog, orient, deleteId, saveAsk]);
+  }, [app, dialog, orient, deleteId, saveAsk, saveModified]);
 
   const nativeDoc = useRef("");
   useEffect(() => {
     document.title = `${app.docName()}${app.dirty ? " *" : ""} - OpenCAD`;
     // Native app: the window title and the unsaved state go to the shell, which asks before
     // closing a modified document (Tauri does not run `beforeunload` on close).
-    // Edits waiting in assemblies a component was opened from count too (G1c).
-    const dirty = app.dirty || needsSaveModified(app);
+    // Every open document counts (M1).
+    const dirty = app.documents.modified;
     const key = `${dirty}${document.title}`;
     if (isNative() && key !== nativeDoc.current) {
       nativeDoc.current = key;
@@ -406,11 +400,20 @@ export function Shell({ app }: { app: App }) {
   useEffect(() => {
     if (!isNative()) return;
     const w = window as unknown as { __opencadConfirmClose?: () => void };
-    w.__opencadConfirmClose = () => ui.whenSaved(() => void invoke("app_close").catch(() => {}));
+    w.__opencadConfirmClose = () => ui.closeWindow(() => void invoke("app_close").catch(() => {}));
     return () => {
       delete w.__opencadConfirmClose;
     };
   }, [app, ui]);
+
+  // Menus and dialogs of a document go when another one is shown.
+  const shownId = app.tab.id;
+  useEffect(() => {
+    setCtxMenu(null);
+    setCtxBar(null);
+    setCompProps(null);
+    setDeleteId(null);
+  }, [shownId]);
 
   const sketchSel = app.sketch && !app.pm && app.selection.some((s) => s.kind === "skEntity" || s.kind === "skPoint");
   // The ConfigurationManager tab (G1e) while no PropertyManager is open.
@@ -500,9 +503,11 @@ export function Shell({ app }: { app: App }) {
                 <Icon name="appearance" size={16} />
               </button>
             </div>
-            {leftContent}
+            <Fragment key={shownId}>{leftContent}</Fragment>
           </div>
         )}
+        <div className="docs">
+        {app.documents.multiple && <DocTabs app={app} ctx={ctx} />}
         <div
           className="graphics"
           style={gfxStyle}
@@ -513,7 +518,7 @@ export function Shell({ app }: { app: App }) {
           }}
         >
           <div className="gl-host" ref={host} />
-          {drw && <SheetView app={app} session={drw} />}
+          {drw && <SheetView key={shownId} app={app} session={drw} />}
           {noGraphics && (
             <div className="no-graphics" role="alert">
               {noGraphics}
@@ -534,7 +539,7 @@ export function Shell({ app }: { app: App }) {
             </div>
           )}
           {app.modify && (app.editor || app.modify.target) && <ModifyBox key={app.modify.dimId} app={app} />}
-          {app.measureOpen && <MeasureDialog app={app} />}
+          {app.measureOpen && <MeasureDialog key={shownId} app={app} />}
           {app.asm?.isolated && (
             <div className="isolate-bar" data-isolate-bar="">
               <span>Isolate</span>
@@ -568,6 +573,7 @@ export function Shell({ app }: { app: App }) {
           )}
           {app.rebuilding && <div className="rebuilding">Rebuilding…</div>}
           {!app.kernelReady && <div className="loading">Loading geometry kernel…</div>}
+        </div>
         </div>
         <div className={`taskpane ${taskPane ? "open" : ""}`}>
           <div className="tp-strip">
@@ -654,7 +660,8 @@ export function Shell({ app }: { app: App }) {
       {shortcutBar && <ShortcutBar x={shortcutBar.x} y={shortcutBar.y} ctx={ctx} onClose={() => setShortcutBar(null)} />}
       {dialog === "options" && <OptionsDialog app={app} vp={vp} initialPage={optionsPage} onClose={() => setDialog(null)} />}
       <TooltipLayer />
-      {dialog === "mass" && <MassPropsDialog app={app} onClose={() => setDialog(null)} />}
+      <DocSwitcher app={app} />
+      {dialog === "mass" && <MassPropsDialog key={shownId} app={app} onClose={() => setDialog(null)} />}
       {dialog === "material" && <MaterialDialog app={app} onClose={() => setDialog(null)} />}
       {dialog === "equations" && <EquationsDialog app={app} onClose={() => setDialog(null)} />}
       {dialog === "about" && <AboutDialog onClose={() => setDialog(null)} />}
@@ -674,7 +681,7 @@ function FlyoutTree({ app, ctx }: { app: App; ctx: Ctx }) {
       <div className="flyout-head" onClick={() => setOpen(!open)}>
         <span>{shown ? "▾" : "▸"}</span> <Icon name={app.asm ? "assembly" : "part"} size={14} /> {app.docName()}
       </div>
-      {shown && (app.asm ? <AssemblyTree app={app} onContext={() => {}} /> : <FeatureTree app={app} ctx={ctx} compact onContext={() => {}} />)}
+      {shown && (app.asm ? <AssemblyTree app={app} compact onContext={() => {}} /> : <FeatureTree app={app} ctx={ctx} compact onContext={() => {}} />)}
     </div>
   );
 }

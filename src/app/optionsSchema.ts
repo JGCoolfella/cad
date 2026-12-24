@@ -52,6 +52,11 @@ export const SYSTEM_PAGES: Page[] = [
         chk("general.includeOther", "Include documents opened from other documents", false),
         { t: "select", key: "general.openLast", label: "Open last used document(s) at startup:", options: [["never", "Never"], ["always", "Always"]], def: "never" },
       ),
+      group(
+        "Document tabs",
+        { t: "select", key: "tabs.numberKeys", label: "Go to a tab with:", options: [["alt", "Alt+1 to 9 (Ctrl+1 to 8: standard views)"], ["ctrl", "Ctrl+1 to 9 (Alt+1 to 8: standard views)"]], def: "alt", live: true },
+        live("tabs.askUsed", "Ask to save a document when its tab closes while another open document shows it", true),
+      ),
       live("sketch.inputDimensionValue", "Input dimension value", true),
       chk("general.singleCommandPerPick", "Single command per pick", false),
       chk("general.thumbnails", "Show thumbnail graphics in Windows Explorer", true),

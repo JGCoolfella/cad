@@ -165,7 +165,7 @@ export function externalSuffix(app: App, f: Feature): string {
   // A feature made from such a sketch is marked too (🔍 SOLIDWORKS marks both).
   const refs = [f, ...sketchesOf(f).map((id) => app.featureById(id))].flatMap((x) => (x ? externalsOf(x) : []));
   if (!refs.length) return "";
-  const open = app.asmStack.map((x) => (x.session.path ?? "").replace(/\\/g, "/").toLowerCase());
+  const open = [...app.asmStack.map((x) => x.session.path), ...app.documents.tabs.map((t) => (t.asm ? t.path : null))].map((p) => (p ?? "").replace(/\\/g, "/").toLowerCase());
   return refs.every((r) => open.includes(r.assembly.toLowerCase())) ? "->" : "->?";
 }
 
@@ -187,7 +187,7 @@ export async function updateExternals(session: AssemblySession, doc: PartDocumen
   const now = async (ext: ExternalRef): Promise<{ entity: MateEntity; t: Transform } | null> => {
     if (ext.assembly.toLowerCase() !== here || pathKey(ext.context) !== pathKey(path)) return null;
     try {
-      const r = await invoke<{ entity: MateEntity; world: Transform }>("asm_ref", { path: ext.component, entity: ext.entity, quality: session.quality });
+      const r = await invoke<{ entity: MateEntity; world: Transform }>("asm_ref", { session: session.engine, path: ext.component, entity: ext.entity, quality: session.quality });
       return { entity: r.entity, t: toPart({ instance: path[0], path, world: self.world }, r.world) };
     } catch {
       missing++;
@@ -241,7 +241,11 @@ export async function updateAssemblyExternals(session: AssemblySession): Promise
     const doc = JSON.parse(text) as PartDocument;
     const r = await updateExternals(session, doc, [inst.id]);
     if (r.changed) {
-      session.overrides[file] = JSON.stringify(doc, null, 1);
+      const docs = session.app.documents;
+      // The part being edited now keeps the user's edits: updated by the next build.
+      const open = docs.find(file);
+      if (open && open === docs.active) continue;
+      docs.write(file, JSON.stringify(doc, null, 1));
       updated.push(file);
     }
   }

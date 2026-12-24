@@ -33,6 +33,9 @@ interface WebRender {
 const post = (m: FromRender, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
 
 let view: WebRender | null = null;
+let canvas: OffscreenCanvas | null = null;
+/** The newest frame's message, drawn again for a picture of it. */
+let lastFrame: string | null = null;
 /** The adapter as `app_info` gives it natively: "name (backend)". */
 let adapterName = "";
 
@@ -91,11 +94,37 @@ function onMesh(m: MeshMessage) {
   schedule();
 }
 
+/**
+ * The last frame reduced to `max` pixels, as the desktop app's `view_thumb` answers it: width
+ * and height (u32), then RGBA. A WebGPU canvas can only be read in the task that drew it, so
+ * the frame is drawn again first.
+ */
+async function thumb(id: number, max: number) {
+  const none = () => post({ t: "reply", id, data: new ArrayBuffer(0) });
+  if (!view || !canvas || !lastFrame) return none();
+  view.frame(lastFrame);
+  view.tick();
+  const image = await createImageBitmap(canvas);
+  const k = Math.min(1, max / Math.max(image.width, image.height));
+  const w = Math.max(1, Math.round(image.width * k));
+  const h = Math.max(1, Math.round(image.height * k));
+  const g = new OffscreenCanvas(w, h).getContext("2d");
+  if (!g) return none();
+  g.imageSmoothingQuality = "high";
+  g.drawImage(image, 0, 0, w, h);
+  image.close();
+  const data = new Uint8Array(8 + w * h * 4);
+  new Uint32Array(data.buffer, 0, 2).set([w, h]);
+  data.set(g.getImageData(0, 0, w, h).data, 8);
+  post({ t: "reply", id, data: data.buffer }, [data.buffer]);
+}
+
 async function start(m: Extract<ToRender, { t: "init" }>) {
   try {
     const mod = (await import(/* @vite-ignore */ m.module)) as Module;
     await mod.default({ module_or_path: m.module.replace(/\.js$/, "_bg.wasm") });
     view = await mod.WebRender.create(m.canvas);
+    canvas = m.canvas;
     adapterName = await describeAdapter();
     post({ t: "ready", info: JSON.parse(view.info()), adapter: adapterName });
   } catch (e) {
@@ -126,6 +155,10 @@ self.onmessage = (e: MessageEvent<ToRender>) => {
         break;
       case "frame":
         view.frame(m.json);
+        lastFrame = m.json;
+        break;
+      case "thumb":
+        thumb(m.id, m.max).catch((e) => post({ t: "reply", id: m.id, error: String(e?.message ?? e) }));
         break;
       case "label":
         view.label(m.key, new Uint8Array(m.rgba), m.width, m.height);

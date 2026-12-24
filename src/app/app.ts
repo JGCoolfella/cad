@@ -5,6 +5,7 @@
  */
 import type { AssemblySession } from "../assembly/session";
 import { openDrawing as readDrawing, type DrawingSession } from "../drawing/session";
+import type { ContextEntry } from "../assembly/context";
 import type { AssemblyDocument } from "../assembly/types";
 import type {
   RibFeature,
@@ -46,7 +47,7 @@ import { newSketchSystem, solveSketch, type Analysis } from "../sketch/solver";
 import { loadOptions, saveOptions, type SystemOptions } from "./settings";
 import { OP_TOOLS } from "../sketch/editor";
 import { DOC_DEFAULTS, SYSTEM_PAGES, collectDefaults } from "./optionsSchema";
-import { DOCUMENT_FIELDS, DocumentState, newPartDocument, type DocumentFields } from "./documents";
+import { DOCUMENT_FIELDS, Documents, DocumentState, newPartDocument, partText, type DocumentFields, type DocumentKind } from "./documents";
 import { TextHistory } from "./history";
 import { sketchesOf } from "../core/features";
 import { featureParams, setFeatureParam } from "../core/featureParams";
@@ -59,7 +60,6 @@ import {
   deleteConfiguration,
   findConfiguration,
   paramKey,
-  pruneConfigurations,
   renameConfiguration,
   setConfiguredSuppression,
   setConfiguredValue,
@@ -141,6 +141,21 @@ export interface Message {
 
 type Listener = () => void;
 
+/** What the viewport does for the app. */
+export interface ViewHooks {
+  normalTo?: (frame: Frame, animate?: boolean) => void;
+  leaveNormal?: (frame: Frame) => void;
+  fit?: () => void;
+  orient?: (name: string) => void;
+  /** The view re-expressed by a rigid transform, nothing moving on screen (Edit Part in
+   * context: the camera enters or leaves the part's coordinates). */
+  transformView?: (t: { position: [number, number, number]; rotation: [number, number, number, number] }) => void;
+  /** Zoom by k about a world point (keeps a sketch that was scaled by k the same size on screen). */
+  scaleAbout?: (p: Frame["origin"], k: number) => void;
+  /** Another tab is shown (M1): the view is kept in `from` and `to`'s restored. */
+  show?: (from: DocumentState | null, to: DocumentState) => void;
+}
+
 /** JSON with object keys sorted, for comparing documents across engines. */
 /** Re-solves a sketch whose values a configuration wrote (`activatePart`). */
 function solveWritten(sk: SketchData) {
@@ -169,11 +184,48 @@ function makeKernel(): KernelApi {
 
 /** The active document's state, under the names the UI, the viewport and the sessions use
  * (accessors made below the class: OVERHAUL_PLAN M1). */
-export interface App extends DocumentFields {}
+export interface App extends DocumentFields {
+  /** Unsaved changes (an assembly's: in the components it shows from memory too). */
+  dirty: boolean;
+}
+
+/** An assembly the open component was opened from (Open Part / Open Assembly, G1b), or is
+ * edited in (`context`, G1d). `file` is the component. */
+export interface StackEntry {
+  session: AssemblySession;
+  dirty: boolean;
+  file: string;
+  context?: ContextEntry;
+}
+
+/** Where an opened document goes (M1): a tab of its own (`parent`: after the assembly's it
+ * was opened from), or, by default, in place of the front tab's document. */
+export interface OpenIn {
+  tab?: boolean;
+  parent?: { doc: DocumentState; instance: Id };
+  /** A part's file. */
+  path?: string;
+}
 
 export class App {
-  /** The document those fields are of: the active one, or a given one on `at(document)`. */
-  tab: DocumentState = new DocumentState(newPartDocument(1));
+  /** The open documents: tabs, and the one version of every modified file (M1). */
+  documents: Documents = new Documents(
+    {
+      multiple: isNative(),
+      show: (from, to) => this.hooks.show?.(from, to),
+      refresh: (d) => this.refreshDocument(d),
+      closed: (d) => {
+        clearTimeout(d.previewTimer);
+        if (!(this.kernel instanceof NativeKernelClient)) return;
+        for (const s of [d.id, d.asm?.engine]) if (s) void this.kernel.close(s).catch(() => {});
+      },
+    },
+    new DocumentState(newPartDocument(1)),
+  );
+  /** The document this app's fields are of: the active one, or a given one on `at(document)`. */
+  get tab(): DocumentState {
+    return this.documents.active;
+  }
   options: SystemOptions = loadOptions();
   /** The native engine (the desktop app, or the browser's engine worker), or the Electron app's OCCT WebAssembly worker. */
   kernel: KernelApi = makeKernel();
@@ -235,17 +287,21 @@ export class App {
   private version = 0;
   /** Viewport hooks (set by the viewport). */
   requestRender: () => void = () => {};
-  viewHooks: {
-    normalTo?: (frame: Frame, animate?: boolean) => void;
-    leaveNormal?: (frame: Frame) => void;
-    fit?: () => void;
-    orient?: (name: string) => void;
-    /** The view re-expressed by a rigid transform, nothing moving on screen (Edit Part in
-     * context: the camera enters or leaves the part's coordinates). */
-    transformView?: (t: { position: [number, number, number]; rotation: [number, number, number, number] }) => void;
-    /** Zoom by k about a world point (keeps a sketch that was scaled by k the same size on screen). */
-    scaleAbout?: (p: Frame["origin"], k: number) => void;
-  } = {};
+  private hooks: ViewHooks = {};
+  /** The viewport's, for the document shown; for another one a zoom to fit waits until it is. */
+  get viewHooks(): ViewHooks {
+    const d = this.tab;
+    if (d === this.documents.active) return this.hooks;
+    return {
+      fit: () => {
+        const t = this.documents.tabOf(d);
+        if (t) t.fitWhenShown = true;
+      },
+    };
+  }
+  set viewHooks(h: ViewHooks) {
+    this.hooks = h;
+  }
 
   constructor() {
     this.kernel.init().then(() => {
@@ -350,8 +406,18 @@ export class App {
   }
 
   flash(text: string, kind: Message["kind"] = "info") {
+    // Work ending for a document that is not shown: only what went wrong, and where.
+    if (!this.isActive()) {
+      if (kind !== "error") return;
+      text = `${this.tab.title}: ${text}`;
+    }
     this.message = { text, kind };
     this.changed();
+  }
+
+  /** This is the document shown (`at` another one, it is not). */
+  isActive() {
+    return this.tab === this.documents.active;
   }
 
   // ------------------------------------------------------------ document ops
@@ -418,7 +484,7 @@ export class App {
       this.changed();
     }
     if (this.sketch) {
-      if (force) this.kernel.clearCache();
+      if (force) this.clearCaches();
       this.exitSketch(true);
       return;
     }
@@ -426,12 +492,41 @@ export class App {
       this.schedulePreview();
       return;
     }
-    if (force) this.kernel.clearCache();
+    if (force) this.clearCaches();
     const t0 = performance.now();
     const me = this.here;
     this.rebuild().then(() => {
       if (!me.result?.statuses.some((s) => s.error)) me.flash(`Rebuild completed (${((performance.now() - t0) / 1000).toFixed(2)} s)`, "info");
     });
+  }
+
+  /** Force Rebuild: nothing regenerated is reused. The engine's parts are gone for the other
+   * open assemblies too: they rebuild when they are shown. */
+  clearCaches() {
+    this.kernel.clearCache();
+    for (const t of this.documents.tabs) if (t.asm && t !== this.documents.front) t.outdated = true;
+  }
+
+  /** Rebuilds a document that is out of date when it is shown (M1). */
+  private refreshDocument(d: DocumentState) {
+    if (d.asm) {
+      // Components that moved with a part's change are a change of the assembly too.
+      const s = d.asm;
+      void s.build().then(() => {
+        if (!s.absorbed) return;
+        d.modified = true;
+        this.changed();
+      });
+    }
+    else if (d.drw) {
+      d.builtAt = this.documents.clock;
+      void d.drw.compute(true);
+    } else void this.at(d).rebuild();
+  }
+
+  /** The kernel's rebuild, queued by document where the kernel serves several. */
+  private kernelRebuild(features: Feature[], preview?: Feature): Promise<RebuildResult> {
+    return this.kernel instanceof NativeKernelClient ? this.kernel.rebuild(features, preview, this.tab.id) : this.kernel.rebuild(features, preview);
   }
 
   /** Features that are currently active (respecting the rollback bar and sketch editing). */
@@ -460,7 +555,7 @@ export class App {
     this.rebuilding = true;
     this.changed();
     try {
-      this.result = await this.kernel.rebuild(this.activeFeatures());
+      this.result = await this.kernelRebuild(this.activeFeatures());
       this.applyHeals(this.result.heals);
       this.applyResolvedSketches(this.result.sketches);
       const errs = this.result.statuses.filter((s) => s.error);
@@ -564,11 +659,11 @@ export class App {
       feats = feats.slice(0, i);
     }
     try {
-      this.previewResult = await this.kernel.rebuild(feats, pm.feature);
+      this.previewResult = await this.kernelRebuild(feats, pm.feature);
       const st = this.previewResult.statuses.find((s) => s.id === pm.feature.id);
-      this.message = st?.error ? { text: st.error, kind: "error" } : null;
+      if (this.isActive()) this.message = st?.error ? { text: st.error, kind: "error" } : null;
     } catch (e) {
-      this.message = { text: (e as Error).message, kind: "error" };
+      if (this.isActive()) this.message = { text: (e as Error).message, kind: "error" };
     }
     this.changed();
   }
@@ -2007,39 +2102,39 @@ export class App {
   }
 
   // ------------------------------------------------------------ file
-  /** Unsaved changes are the caller's to ask about (`UiHooks.whenSaved`). */
-  newDocument() {
-    this.asm = null;
-    this.drw = null;
-    this.filePath = null;
-    const n = (parseInt(this.doc.name.replace(/\D/g, "")) || 0) + 1;
-    this.doc = App.newDocument(n);
-    this.sketch = null;
-    this.pm = null;
-    this.selection = [];
-    this.history.clear();
-    this.dirty = false;
-    this.fileHandle = null;
-    this.rebuild();
+  /** Numbers of new documents (Part2, Assem1, Draw1). */
+  private numbers: Record<DocumentKind, number> = { part: 1, assembly: 0, drawing: 0 };
+  nextDocumentNumber(kind: DocumentKind) {
+    return ++this.numbers[kind];
+  }
+
+  /** `d` in its tab, or in place of the front tab's document. */
+  private place(d: DocumentState, to?: OpenIn): App {
+    if (to?.tab) this.documents.add(d, to.parent);
+    else this.documents.replace(d);
+    return this.root.at(d);
+  }
+
+  /** An empty new part (`Documents.close` shows one when no tab is left). */
+  private emptyPart() {
+    return new DocumentState(App.newDocument(this.nextDocumentNumber("part")));
+  }
+
+  /** A new part. In place of the open document, unsaved changes are the caller's to ask about
+   * (`UiHooks.closeTabs`). */
+  newDocument(to?: OpenIn) {
+    void this.place(this.emptyPart(), to).rebuild();
   }
 
   /** File > Open of a STEP file: a new part with an Imported1 feature. */
-  importStep(text: string, name: string) {
-    this.asm = null;
-    this.drw = null;
-    this.filePath = null;
+  importStep(text: string, name: string, to?: OpenIn) {
     const doc = App.newDocument(1);
     doc.name = name.replace(/\.[^.]+$/, "");
     doc.features.push({ id: uid("f"), type: "imported", name: "Imported1", format: "step", data: text });
-    this.doc = doc;
-    this.sketch = null;
-    this.pm = null;
-    this.selection = [];
-    this.history.clear();
-    this.dirty = true;
-    this.fileHandle = null;
-    const me = this.here;
-    this.rebuild().then(() => me.viewHooks.fit?.());
+    const d = new DocumentState(doc);
+    d.modified = true;
+    const me = this.place(d, to);
+    void me.rebuild().then(() => me.viewHooks.fit?.());
   }
 
   /** Hide/Show Body, Transparency and Appearance colour of the part (view-only, undoable). */
@@ -2050,95 +2145,143 @@ export class App {
     this.changed();
   }
 
-  loadDocument(text: string, name?: string, fit = true) {
-    this.asm = null;
-    this.drw = null;
-    this.filePath = null;
-    this.doc = migrateDocument(JSON.parse(text));
-    if (name) this.doc.name = name.replace(/\.[^.]+$/, "");
-    this.sketch = null;
-    this.pm = null;
-    this.selection = [];
-    this.history.clear();
-    this.dirty = false;
-    const me = this.here;
-    this.rebuild().then(() => fit && me.viewHooks.fit?.());
+  loadDocument(text: string, name?: string, fit = true, to?: OpenIn) {
+    const d = partState(text, name);
+    d.filePath = to?.path ?? null;
+    const me = this.place(d, to);
+    void me.rebuild().then(() => fit && me.viewHooks.fit?.());
+    return d;
   }
 
   serialize() {
-    // The active configuration's entries are current in the file (G1e).
-    if (this.doc.configurations) {
-      capturePart(this.doc);
-      pruneConfigurations(this.doc, (id) => !!this.featureById(id));
-    }
-    return JSON.stringify(this.doc, null, 1);
+    return partText(this.doc);
   }
 
   /** Opens the drawing at `path` (File > Open; the scenarios). */
-  async openDrawingFile(path: string) {
-    this.openDrawing(await readDrawing(this, path));
-    return this.drw!;
+  async openDrawingFile(path: string, to?: OpenIn) {
+    const s = await readDrawing(this, path);
+    this.openDrawing(s, to);
+    return s;
   }
 
   /** Makes `s` the open document (New Drawing, Make Drawing from Part, or a drawing opened). */
-  openDrawing(s: DrawingSession) {
-    this.asm = null;
-    this.asmStack = [];
-    this.drw = s;
-    this.doc = App.newDocument(1);
-    this.result = null;
-    this.previewResult = null;
-    this.sketch = null;
-    this.pm = null;
-    this.selection = [];
-    this.hover = null;
-    this.history.clear();
-    this.fileHandle = null;
-    this.filePath = null;
-    this.measureOpen = false;
-    this.leftTab = "tree";
-    this.dirty = !s.path;
+  openDrawing(s: DrawingSession, to?: OpenIn) {
+    const d = new DocumentState(newPartDocument(1));
+    d.drw = s;
+    d.modified = !s.path;
+    d.builtAt = this.documents.clock;
+    s.app = this.root.at(d);
+    s.overrides = this.documents.memory;
+    this.place(d, to);
     this.changed();
-    s.app = this.here;
     void s.compute();
   }
 
-  /** Makes `s` the open document (New Assembly, or an assembly opened). */
-  openAssembly(s: AssemblySession, fit = true) {
+  /** Makes `s` the open document (New Assembly, or an assembly opened). One already open: its
+   * tab is shown. */
+  openAssembly(s: AssemblySession, fit = true, to?: OpenIn) {
     // The browser's three.js fallback has the native engine but no GPU renderer for assemblies.
     if (!assembliesAvailable()) {
       this.flash(assembliesNote(), "error");
       return;
     }
-    if (this.asm && this.asm !== s) {
-      this.asm.matePM = null;
-      this.asm.movePM = null;
-      this.asm.placing = null;
+    const open = this.documents.tabs.find((t) => t.asm === s);
+    if (open) {
+      this.documents.activate(open);
+      this.changed();
+      return;
     }
-    this.asm = s;
-    this.drw = null;
-    this.doc = App.newDocument(1);
-    this.result = null;
-    this.previewResult = null;
-    this.sketch = null;
-    this.pm = null;
-    this.selection = [];
-    this.hover = null;
-    this.history.clear();
-    this.fileHandle = null;
-    this.filePath = null;
-    this.dirty = !s.path;
+    const d = new DocumentState(newPartDocument(1));
+    d.asm = s;
+    d.modified = !s.path;
+    const me = (s.app = this.root.at(d));
+    s.overrides = Object.assign(this.documents.memory, s.overrides);
+    this.place(d, to);
     this.changed();
-    const me = (s.app = this.here);
     void s.build().then(() => fit && me.viewHooks.fit?.());
   }
 
+  /** The open document's name (drawing, assembly or part). */
+  docName() {
+    return this.tab.name;
+  }
+
   /**
-   * Edit Part (G1d): the part of a component is edited inside the assembly. As Open Part,
-   * its document becomes the open one and the assembly waits on `asmStack`, but the other
-   * components stay in the graphics area (transparent) at their places and can be
-   * referenced; the view does not move. Edit Component (or the confirmation corner)
-   * returns to the assembly with the edits, as Return to Assembly does.
+   * Opens a file in a tab (M1). One that is open already has its tab shown: a document is
+   * open once, with one undo history. Unsaved edits made to it elsewhere (Edit Part in
+   * context) are what opens. `parent`: the assembly's tab it is opened from, and the
+   * component. False with a message when it cannot be opened.
+   */
+  async openPath(path: string, parent?: OpenIn["parent"]): Promise<boolean> {
+    const file = path.replace(/\\/g, "/");
+    const name = file.split("/").pop()!;
+    const to = { tab: true, parent, path: file };
+    try {
+      if (this.showOpen(file, parent)) return true;
+      const edited = this.documents.textOf(file);
+      if (/\.ocdrw$/i.test(file)) {
+        const s = await readDrawing(this, file);
+        if (!this.showOpen(file, parent)) this.openDrawing(s, to);
+      } else if (/\.ocasm$/i.test(file)) {
+        if (!assembliesAvailable()) throw new Error(assembliesNote());
+        const { openAssembly } = await import("../assembly/session");
+        const s = await openAssembly(this, file);
+        if (this.showOpen(file, parent)) return true;
+        if (edited) s.doc = { ...JSON.parse(edited), name: s.doc.name };
+        this.openAssembly(s, true, to);
+        if (edited) this.documents.front.modified = true;
+      } else {
+        const text = edited ?? (await invoke<string>("app_read_text", { path: file }));
+        if (this.showOpen(file, parent)) return true;
+        if (/\.(step|stp)$/i.test(file)) this.importStep(text, name, to);
+        else this.loadDocument(text, name, true, to).modified = !!edited;
+      }
+      this.changed();
+      return true;
+    } catch (e) {
+      this.flash(String((e as Error).message ?? e), "error");
+      return false;
+    }
+  }
+
+  /** Shows `file` if it is open: its tab, or a tab for the part edited in context. */
+  private showOpen(file: string, parent?: OpenIn["parent"]): boolean {
+    const docs = this.documents;
+    const d = docs.find(file);
+    if (!d) return false;
+    if (docs.front.editing?.part === d) this.returnToAssembly();
+    if (docs.tabs.includes(d)) {
+      if (parent) docs.adopt(d, parent);
+      docs.activate(d);
+    } else docs.add(d, parent);
+    this.changed();
+    return true;
+  }
+
+  /** The assemblies the open component was opened from or is edited in, innermost last:
+   * Return to Assembly goes back to the last one. */
+  get asmStack(): StackEntry[] {
+    const docs = this.documents;
+    const d = this.tab;
+    const chain = (x: DocumentState, seen: DocumentState[] = []): StackEntry[] => {
+      const p = docs.parentOf(x);
+      return p && !seen.includes(p.doc) ? [...chain(p.doc, [...seen, x]), { session: p.doc.asm!, dirty: p.doc.dirty, file: x.path ?? "" }] : [];
+    };
+    const host = d === docs.active ? docs.front : (docs.tabs.find((t) => t.editing?.part === d) ?? d);
+    if (host.editing?.part !== d) return chain(host);
+    return [...chain(host), { session: host.asm!, dirty: host.dirty, file: host.editing.file, context: host.editing.context }];
+  }
+  /** Only to nothing: the document stands alone. */
+  set asmStack(v: StackEntry[]) {
+    if (!v.length) this.documents.front.parent = null;
+  }
+
+  /**
+   * Edit Part (G1d): the part of a component is edited inside the assembly, in its tab. The
+   * part becomes the active document while the other components stay in the graphics area
+   * (transparent) at their places and can be referenced; the view does not move. Edit
+   * Component (or the confirmation corner) returns to the assembly with the edits, as Return
+   * to Assembly does. The part is the one its own tab shows, if it has one, or opens in later.
    */
   async editInContext(instance: Id): Promise<boolean> {
     const s = this.asm;
@@ -2157,66 +2300,36 @@ export class App {
       this.flash("Save the assembly before editing a part in its context.", "info");
       return false;
     }
+    const docs = this.documents;
+    const front = this.tab;
     const { clearContextPicks, updateExternals } = await import("../assembly/context");
     const { inverse } = await import("../assembly/session");
-    const edited = s.overrides[f.path] ?? null;
+    const edited = docs.textOf(f.path);
     try {
-      const text = edited ?? (await invoke<string>("app_read_text", { path: f.path }));
+      const text = docs.find(f.path)?.text() ?? edited ?? (await invoke<string>("app_read_text", { path: f.path }));
       // Its in-context references follow the assembly as it is now.
       const doc = JSON.parse(text);
       const upd = await updateExternals(s, doc, [instance]);
+      // Another tab was shown meanwhile.
+      if (docs.front !== front || front.editing) return false;
       s.matePM = null;
       s.movePM = null;
       s.interferencePM = null;
-      this.asmStack.push({ session: s, dirty: this.dirty, file: f.path, context: { instance, path: [instance], world: occ.world } });
+      docs.leave();
+      let part = docs.find(f.path);
+      if (!part) {
+        part = partState(text, f.path.split("/").pop());
+        part.filePath = f.path;
+        part.modified = !!edited;
+        docs.untabbed.push(part);
+      }
+      if (upd.changed) part.take(JSON.stringify(doc));
+      front.editing = { part, file: f.path, context: { instance, path: [instance], world: occ.world } };
       clearContextPicks();
-      this.loadDocument(upd.changed ? JSON.stringify(doc) : text, f.path.split("/").pop(), false);
-      this.filePath = f.path;
-      this.dirty = !!edited || upd.changed;
       this.viewHooks.transformView?.(inverse(occ.world));
-      this.changed();
-      return true;
-    } catch (e) {
-      this.flash(String((e as Error).message ?? e), "error");
-      return false;
-    }
-  }
-
-  /** The open document's name (drawing, assembly or part). */
-  docName() {
-    return this.drw?.name ?? this.asm?.name ?? this.doc.name;
-  }
-
-  /**
-   * Open Part / Open Assembly on a component (G1b): its document becomes the open one and
-   * the assembly waits on `asmStack` (SOLIDWORKS opens it in its own window; Return to
-   * Assembly comes back). A part edited and not saved in the meantime is read from memory
-   * by the assembly (`AssemblySession.overrides`).
-   */
-  async openComponent(instance: Id): Promise<boolean> {
-    const s = this.asm;
-    const f = s?.componentFile(instance);
-    if (!s || !f) {
-      this.flash("The component's file was not found.", "error");
-      return false;
-    }
-    const text = s.overrides[f.path] ?? null;
-    try {
-      if (f.kind === "assembly") {
-        const { openAssembly, AssemblySession } = await import("../assembly/session");
-        const sub = text ? new AssemblySession(this, JSON.parse(text), f.path) : await openAssembly(this, f.path);
-        sub.doc.name = f.path.split("/").pop()!.replace(/\.[^.]+$/, "");
-        sub.overrides = { ...s.overrides };
-        delete sub.overrides[f.path];
-        this.asmStack.push({ session: s, dirty: this.dirty, file: f.path });
-        this.openAssembly(sub);
-        this.dirty = !!text;
-      } else {
-        const body = text ?? (await invoke<string>("app_read_text", { path: f.path }));
-        this.asmStack.push({ session: s, dirty: this.dirty, file: f.path });
-        this.loadDocument(body, f.path.split("/").pop());
-        this.filePath = f.path;
-        this.dirty = !!text;
+      if (!part.result || part.outdated) {
+        part.outdated = false;
+        void this.root.at(part).rebuild();
       }
       this.changed();
       return true;
@@ -2227,27 +2340,109 @@ export class App {
   }
 
   /**
-   * Back to the assembly the open component was opened from. Unsaved edits go with it (the
-   * assembly shows them and saves them with itself); mates follow the edited geometry by
-   * persistent name.
+   * Open Part / Open Assembly on a component (G1b): its document opens in a tab after the
+   * assembly's (M1), or its tab is shown; Return to Assembly comes back. Unsaved edits are
+   * in memory for every document that shows them.
+   */
+  async openComponent(instance: Id): Promise<boolean> {
+    const doc = this.tab;
+    const f = this.asm?.componentFile(instance);
+    if (!f) {
+      this.flash("The component's file was not found.", "error");
+      return false;
+    }
+    return this.openPath(f.path, { doc, instance });
+  }
+
+  /**
+   * Back to the assembly the open component was opened from (its tab), or is edited in, with
+   * the component selected. Unsaved edits show there and are saved with it; mates follow the
+   * edited geometry by persistent name.
    */
   returnToAssembly(): boolean {
-    const top = this.asmStack.pop();
-    if (!top) return false;
-    const parent = top.session;
-    // Unsaved edits are read from memory; a saved file is the truth again.
-    if (this.dirty) parent.overrides[top.file] = this.asm ? JSON.stringify(this.asm.doc) : this.serialize();
-    else delete parent.overrides[top.file];
-    // Edits made further down (a part opened from the sub-assembly) come along.
-    if (this.asm) Object.assign(parent.overrides, this.asm.overrides);
-    const edited = this.dirty;
-    // From Edit Part (G1d): the view goes back to the assembly's coordinates unmoved.
-    if (top.context) this.viewHooks.transformView?.(top.context.world);
-    this.openAssembly(parent, !top.context);
-    this.dirty = top.dirty || edited;
+    const docs = this.documents;
+    const front = docs.front;
+    const pick = (d: DocumentState, instance: Id) => {
+      if (d.asm?.doc.instances.some((i) => i.id === instance)) d.selection = [{ kind: "feature", id: instance }];
+    };
+    if (front.editing) {
+      const { part, context } = front.editing;
+      const p = this.root.at(part);
+      if (part.sketch) p.exitSketch(true);
+      if (part.pm) p.cancelPM();
+      docs.leave();
+      // The view goes back to the assembly's coordinates unmoved.
+      this.viewHooks.transformView?.(context.world);
+      front.editing = null;
+      pick(front, context.instance);
+      docs.bringUp();
+      this.changed();
+      return true;
+    }
+    const parent = docs.parentOf(front);
+    if (!parent) return false;
+    // The part may have been changed for another component of the same file since.
+    pick(parent.doc, parent.instance);
+    docs.activate(parent.doc);
     this.changed();
     return true;
   }
+
+  /** The document switcher, while it is open. */
+  switcher: Switcher | null = null;
+  /** The tab whose menu is open: the Window commands act on it instead of the front one. */
+  menuTab: DocumentState | null = null;
+
+  /** Ctrl+Tab: opens the switcher on the tab shown before this one, or moves on in it. */
+  stepSwitcher(by: number) {
+    const s = this.switcher ?? { list: [...this.documents.recent], at: 0 };
+    if (s.list.length < 2) return;
+    this.switcher = { ...s, at: (s.at + by + s.list.length) % s.list.length };
+    this.changed();
+  }
+
+  /** Its key is released: the chosen document is shown (`pick` false: none). */
+  closeSwitcher(pick = true) {
+    const s = this.switcher;
+    if (!s) return;
+    this.switcher = null;
+    if (pick && this.documents.tabs.includes(s.list[s.at])) this.documents.activate(s.list[s.at]);
+    this.changed();
+  }
+
+  /** The tab `by` places after (or before) the one shown. */
+  stepTab(by: number) {
+    const { tabs, front } = this.documents;
+    this.showDocument(tabs[(tabs.indexOf(front) + by + tabs.length) % tabs.length]);
+  }
+
+  /** Shows tab `d`. */
+  showDocument(d: DocumentState) {
+    this.documents.activate(d);
+    this.changed();
+  }
+
+  /** Closes tabs; unsaved changes in them are given up (the caller has asked). The last one
+   * leaves a new part. */
+  closeDocuments(closing: DocumentState[], keep = false) {
+    this.documents.close(closing, () => this.emptyPart(), keep);
+    const d = this.tab;
+    if (d.kind === "part" && !d.result && !d.rebuilding) void this.rebuild();
+    this.changed();
+  }
+}
+
+/** The document switcher while its key is held (M1): the tabs, most recent first. */
+export interface Switcher {
+  list: DocumentState[];
+  at: number;
+}
+
+/** A part file's text as a document not placed in a tab yet. */
+function partState(text: string, name?: string): DocumentState {
+  const doc = migrateDocument(JSON.parse(text));
+  if (name) doc.name = name.replace(/\.[^.]+$/, "");
+  return new DocumentState(doc);
 }
 
 const FORWARDED = new Set<PropertyKey>(DOCUMENT_FIELDS);

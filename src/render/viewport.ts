@@ -17,6 +17,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import type { App, SelItem } from "../app/app";
+import type { DocumentState } from "../app/documents";
 import type { BodyMesh, ExtrudeFeature, Frame, SketchFeature, Vec2, Vec3 } from "../core/types";
 import { STD_FRAMES, frameForPlane, frameToWorld, worldToFrame } from "../core/math";
 import { sketchesOf } from "../core/features";
@@ -51,6 +52,27 @@ interface GestureState {
   y: number;
   active: boolean;
   dir: number | null;
+}
+
+/** The view a new document starts with. */
+const NEW_CAMERA = new ViewCamera().save();
+
+/** The switcher's pictures: pixels on the longer side. */
+const PICTURE = 320;
+
+/** A canvas reduced to a picture (a data URL), on white where it is transparent. */
+function shrink(c: HTMLCanvasElement | null): string | null {
+  if (!c?.width || !c.height) return null;
+  const k = Math.min(1, PICTURE / Math.max(c.width, c.height));
+  const out = document.createElement("canvas");
+  out.width = Math.max(1, Math.round(c.width * k));
+  out.height = Math.max(1, Math.round(c.height * k));
+  const g = out.getContext("2d")!;
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, out.width, out.height);
+  g.imageSmoothingQuality = "high";
+  g.drawImage(c, 0, 0, out.width, out.height);
+  return out.toDataURL("image/png");
 }
 
 export class Viewport {
@@ -206,6 +228,7 @@ export class Viewport {
         this.cam.animateTo(this.cam.targetQuat(), t, this.cam.height * k, 0, false);
         this.invalidate();
       },
+      show: (from, to) => this.show(from, to),
     };
 
     const ro = new ResizeObserver(() => this.resize());
@@ -213,6 +236,40 @@ export class Viewport {
     this.resize();
     this.bindEvents();
     this.loop();
+  }
+
+  /** Another document's tab is shown (M1): its view as it was left, or a new one's. */
+  private show(from: DocumentState | null, to: DocumentState) {
+    if (from) {
+      from.view = { camera: this.cam.save(), style: this.displayStyle };
+      this.picture(from);
+    }
+    this.cam.restore(to.view?.camera ?? NEW_CAMERA);
+    this.displayStyle = (to.view?.style as DisplayStyle | undefined) ?? "shadedEdges";
+    // Gestures and picks were the other document's.
+    this.nav = this.rotateAbout = this.box = this.leftDown = this.compDrag = this.smartDrag = this.handleDrag = this.depthDrag = null;
+    this.eventHit = this.lastHit = this.contextHit = null;
+    this.placingDown = this.navLeft = this.zoomBox = this.depthHover = false;
+    this.viewMode = null;
+    if (to.fitWhenShown) {
+      to.fitWhenShown = false;
+      this.cam.zoomToFit(this.modelBox(), 0);
+    }
+    this.ensureEditor();
+    this.invalidate();
+  }
+
+  /** The switcher's picture of a document whose tab is left, from the last frame drawn. */
+  private picture(d: DocumentState) {
+    const keep = (url: string | null) => {
+      if (url) d.picture = url;
+    };
+    if (d.drw) keep(shrink(this.host.parentElement?.querySelector<HTMLCanvasElement>("canvas.sheet-view") ?? null));
+    else if (this.native) void this.native.picture(PICTURE).then(keep);
+    else if (this.renderer) {
+      this.renderer.render(this.scene, this.cam.camera);
+      keep(shrink(this.renderer.domElement));
+    }
   }
 
   dispose() {
@@ -259,11 +316,13 @@ export class Viewport {
    * Create or drop the sketch editor to match the app's sketch session. Runs on every
    * app change (not only on rendered frames) so tools work even before the next frame.
    */
-  private editorFor: string | null = null;
+  private editorFor = new WeakMap<SketchEditor, string>();
   private ensureEditor() {
     const app = this.app;
-    if (app.sketch && (!this.editor || this.editorFor !== app.sketch.featureId)) {
-      this.editor = new SketchEditor(app, {
+    // Each document keeps the editor of its open sketch, tool and all, while others are shown.
+    const cur = app.editor;
+    if (app.sketch && (!cur || this.editorFor.get(cur) !== app.sketch.featureId)) {
+      const ed = new SketchEditor(app.here, {
         toSketch: (sx, sy) => this.toSketch(sx, sy),
         toScreen: (p) => this.toScreen(p),
         toSketchPoint: (sx, sy) => this.toSketch(sx, sy),
@@ -272,13 +331,10 @@ export class Viewport {
         modelPick: (sx, sy) => this.filterPick(this.pick(sx, sy)),
         modelSnapAt: (sx, sy) => this.modelSnapAt(sx, sy),
       });
-      this.editorFor = app.sketch.featureId;
-      app.editor = this.editor;
-    } else if (!app.sketch && this.editor) {
-      this.editor = null;
-      this.editorFor = null;
-      app.editor = null;
-    }
+      this.editorFor.set(ed, app.sketch.featureId);
+      app.editor = ed;
+    } else if (!app.sketch && cur) app.editor = null;
+    this.editor = app.editor;
   }
 
   /** Rebuild scene objects that depend on app state. Cheap when nothing changed. */

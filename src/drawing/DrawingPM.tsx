@@ -127,10 +127,9 @@ export function SheetFormatDialog({ app, state, onClose }: { app: App; state: Sh
       s.setSheet({ name: name.trim() || s.sheet().name, size: sz, scale, projection, format: format ?? undefined });
       return;
     }
-    const n = (parseInt((app.drw?.name ?? "").replace(/\D/g, "")) || 0) + 1;
-    const doc = newDrawing(n, standard, sz, format);
+    const doc = newDrawing(app.nextDocumentNumber("drawing"), standard, sz, format);
     const s = new DrawingSession(app, doc, null);
-    app.openDrawing(s);
+    app.openDrawing(s, { tab: true });
     // Make Drawing from Part inserts its views at once; New Drawing starts Standard 3 View
     // (🔍 SOLIDWORKS starts Model View, H2b).
     if (state.standard3) void s.standard3View(state.standard3);

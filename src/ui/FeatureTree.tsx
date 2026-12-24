@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { App, SelItem } from "../app/app";
 import type { Ctx } from "../commands/commands";
 import type { Feature } from "../core/types";
@@ -32,7 +32,19 @@ const FEATURE_ICON: Record<Feature["type"], string> = {
 
 /** FeatureManager design tree. */
 export function FeatureTree({ app, ctx, compact, onContext }: { app: App; ctx: Ctx; compact?: boolean; onContext: (x: number, y: number, item: SelItem) => void }) {
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  // Kept with the document (M1): each tab's tree is as it was left. The fly-out has its own.
+  const doc = app.tab;
+  const [own, setOwn] = useState<Record<string, boolean>>({});
+  const expanded = compact ? own : doc.tree.expanded;
+  const setExpanded = (v: Record<string, boolean>) => {
+    if (compact) return setOwn(v);
+    doc.tree.expanded = v;
+    app.changed();
+  };
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!compact && body.current) body.current.scrollTop = doc.tree.top;
+  }, [doc, compact]);
   // Rename state lives on the app so the context menu's "Rename tree item" can start it.
   const renaming = app.renaming;
   const setRenaming = (id: string | null) => {
@@ -44,12 +56,15 @@ export function FeatureTree({ app, ctx, compact, onContext }: { app: App; ctx: C
     cancel: () => setRenaming(null),
   });
   // "Collapse Items" bumps a counter; collapse everything when it changes.
-  const [collapseSeen, setCollapseSeen] = useState(app.treeCollapse);
-  if (collapseSeen !== app.treeCollapse) {
-    setCollapseSeen(app.treeCollapse);
-    setExpanded({});
+  if (!compact && doc.tree.collapseSeen !== app.treeCollapse) {
+    doc.tree.collapseSeen = app.treeCollapse;
+    doc.tree.expanded = {};
   }
-  const [filter, setFilter] = useState("");
+  const filter = compact ? "" : doc.tree.filter;
+  const setFilter = (v: string) => {
+    doc.tree.filter = v;
+    app.changed();
+  };
   void ctx;
   const statuses = new Map((app.result?.statuses ?? []).map((s) => [s.id, s]));
   const consumedBy = new Map<string, string>();
@@ -148,7 +163,7 @@ export function FeatureTree({ app, ctx, compact, onContext }: { app: App; ctx: C
           <input placeholder="" value={filter} onChange={(e) => setFilter(e.target.value)} title="Filter the FeatureManager design tree" />
         </div>
       )}
-      <div className="tree-body">
+      <div className="tree-body" ref={body} onScroll={(e) => !compact && (doc.tree.top = e.currentTarget.scrollTop)}>
         <div className="tree-row root">
           <span className="twisty" />
           <Icon name="part" size={16} />

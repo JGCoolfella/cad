@@ -782,10 +782,10 @@ inside a track in order. Sizes as in section 6; an L package may be split when i
        as accessors onto the active document.
     2. *Work that outlives a switch.* A rebuild, preview, measure or save answers after an
        `await`, when another tab may be active. `app.at(document)` is the same `App` with
-       those accessors fixed to one document (an object whose prototype is the app); every
-       asynchronous method runs on it, and assembly and drawing sessions hold it as their
-       `app`. A result therefore lands in the document that asked for it. It cannot be
-       extended, so a write to a field that is neither the document's nor the app's throws.
+       those accessors fixed to one document (a proxy: the document's fields go to that
+       document, every other read and write to the app); every asynchronous method runs on
+       it, and assembly and drawing sessions hold it as their `app`. A result therefore lands
+       in the document that asked for it.
     3. *One version in memory.* A file is open once: opening it again activates its tab.
        Modified documents are kept in one map (file → text, `Documents.memory`), which every
        assembly and drawing sends to the engine as its `overrides`. Each file has a revision

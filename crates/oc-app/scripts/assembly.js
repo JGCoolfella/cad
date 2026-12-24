@@ -447,7 +447,7 @@ check("G1b open part: edited", a.dirty && a.result?.mesh?.faces.length === 8);
 const windowMenu = [...document.querySelectorAll(".menu")].find((m) => m.firstChild?.textContent === "Window");
 windowMenu?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
 await wait(150);
-check("G1b return: the Window menu lists the assembly", el('[data-window="0"]')?.textContent === S5.name);
+check("G1b return: the Window menu lists the assembly", el('[data-window="0"] [data-window-name]')?.textContent === S5.name);
 el('[data-window="0"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 const viaMenu = a.asmStack.length === 0;
 if (a.asmStack.length) a.returnToAssembly();
@@ -980,7 +980,8 @@ a.undo();
 b = await built();
 check("G1c properties: undo", C6.doc.instances[1].name === "pin<1>" && inst("i2").state !== "suppressed");
 
-// 6g. Leaving with edits (File > New): Save Modified Documents with Don't Save and Cancel.
+// 6g. Leaving with edits: New opens a tab beside the assembly (M1); Close All asks with Save
+// Modified Documents: Cancel, then Don't Save.
 await rowCtx("i1");
 const openedAgain = await menu("Open Part");
 await until(() => !a.asm && !!a.result);
@@ -995,13 +996,23 @@ b = await built();
 check("G1c leave: the edit shows in the assembly", !!C6.overrides[`${G2}/plate.ocpart`] && a.dirty && near(inst("i3").transform.position, [30, 15, 8]));
 const newBtn = () => [...document.querySelectorAll("button.cbtn")].find((x) => x.dataset.tip === "New");
 newBtn()?.click();
+await until(() => !a.asm);
+check("M1: New opens a tab, the assembly stays open", !el("[data-save-modified]") && a.documents.tabs.some((t) => t.asm === C6) && a.documents.front.untouched);
+const closeAll = async () => {
+  const w = [...document.querySelectorAll(".menu")].find((m) => m.firstChild?.textContent === "Window");
+  w.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  await wait(150);
+  [...document.querySelectorAll(".mi")].find((m) => m.textContent.trim() === "Close All")?.click();
+};
+a.showDocument(a.documents.tabs.find((t) => t.asm === C6));
+await closeAll();
 await until(() => !!el('[data-save-modified="close"]'));
 const listed2 = [...document.querySelectorAll("[data-save-doc]")].map((x) => x.dataset.saveDoc);
-check("G1c leave: New asks about the assembly and the edited part", listed2.join() === "bp.ocasm,plate.ocpart" && !!el("[data-save-modified-dontsave]"), listed2);
+check("G1c leave: Close All asks about the assembly and the edited part", listed2.join() === "bp.ocasm,plate.ocpart" && !!el("[data-save-modified-dontsave]"), listed2);
 el("[data-save-modified-cancel]")?.click();
 await wait(100);
 check("G1c leave: Cancel stays in the assembly", a.asm === C6 && !el("[data-save-modified]"));
-newBtn()?.click();
+await closeAll();
 await until(() => !!el('[data-save-modified="close"]'));
 el("[data-save-modified-dontsave]")?.click();
 await until(() => !a.asm);

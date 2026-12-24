@@ -16,6 +16,7 @@ import type { App, SelItem } from "../app/app";
 import type { Id, Vec3 } from "../core/types";
 import type { MassOptions } from "../app/massProps";
 import { invoke } from "../native/tauri";
+import { fileKey, nextNumber } from "../app/documents";
 import { SmartMates } from "./smart";
 import { decodeBuild, StaleBase } from "./buildReply";
 // For the native scripts (`window.opencadAsm`): build replies decoded as the session does.
@@ -190,9 +191,10 @@ export class AssemblySession {
   smart: SmartMates | null = null;
   /** Mate animation (G1d, `animate.ts`): components easing to their solved placements. */
   private anim: MateAnimation | null = null;
-  /** Components opened from this assembly and edited, not saved yet: file → document text.
-   * Builds read them instead of the files (SOLIDWORKS shows a part's unsaved edits in the
-   * assemblies that use it); saving the assembly saves them first. */
+  /** Files edited and not saved yet: file → document text. Builds read them instead of the
+   * files (SOLIDWORKS shows a part's unsaved edits in the assemblies that use it); saving the
+   * assembly saves the ones it uses first. One record for all open documents
+   * (`Documents.memory`, M1), once the assembly is opened in the app. */
   overrides: Record<string, string> = {};
   building = false;
   /** Lightweight builds take cached meshes of unchanged parts (the first build after opening). */
@@ -209,10 +211,27 @@ export class AssemblySession {
     public app: App,
     doc: AssemblyDocument,
     path: string | null,
+    /** The engine's session (M1): its last build and its file's caches, kept per assembly. */
+    readonly engine = nextNumber(),
   ) {
     this.doc = doc;
     this.path = path;
   }
+
+  /** The last build changed the document: a component moved, or a reference was re-found. */
+  absorbed = false;
+
+  /** The files the last build read, in sub-assemblies too (M1). */
+  files: string[] = [];
+
+  /** The components' files this assembly shows as edited in memory, not saved yet. */
+  unsaved(): string[] {
+    const edited = Object.keys(this.overrides);
+    if (!edited.length) return edited;
+    if (this.known.files !== this.files) this.known = { files: this.files, keys: new Set(this.files.map(fileKey)) };
+    return edited.filter((f) => this.known.keys.has(fileKey(f)));
+  }
+  private known = { files: [] as string[], keys: new Set<string>() };
 
   get name() {
     return this.doc.name;
@@ -238,8 +257,13 @@ export class AssemblySession {
       return null;
     }
     this.building = true;
+    const kernel = this.app.kernel as { asking?: () => () => void } | undefined;
+    const answered = kernel?.asking?.();
+    // What changes from now on makes this build out of date (`Documents.stale`).
+    if (this.app.tab) this.app.tab.builtAt = this.app.documents.clock;
     try {
       const r = await this.request(doc, false);
+      this.files = r.files ?? this.files;
       this.animateTo(r.instances, animate);
       this.built = r;
       if (doc === this.doc) {
@@ -251,6 +275,7 @@ export class AssemblySession {
       this.app.flash(`Assembly rebuild failed: ${(e as Error).message ?? e}`, "error");
       return null;
     } finally {
+      answered?.();
       this.building = false;
       this.app.changed();
       const q = this.queued;
@@ -267,7 +292,7 @@ export class AssemblySession {
   async request(doc: AssemblyDocument, probe: boolean): Promise<BuildReply> {
     const base = this.built;
     const ask = (b: BuildReply | null) =>
-      invoke<ArrayBuffer>("asm_build", { doc, path: this.path, lightweight: this.lightweight, quality: this.quality, overrides: this.overrides, probe, base: b?.gen || null }).then((buf) => decodeBuild(buf, b));
+      invoke<ArrayBuffer>("asm_build", { session: this.engine, doc, path: this.path, lightweight: this.lightweight, quality: this.quality, overrides: this.overrides, probe, base: b?.gen || null }).then((buf) => decodeBuild(buf, b));
     try {
       return await ask(base);
     } catch (e) {
@@ -291,15 +316,15 @@ export class AssemblySession {
     }
     const { updateAssemblyExternals } = await import("./context");
     const files = await updateAssemblyExternals(this);
-    if (files.length && this.externalRounds < 3 && this.app.asm === this) {
+    if (files.length && this.externalRounds < 3 && !this.app.tab?.closed) {
       this.externalRounds++;
-      this.app.dirty = true;
       await this.build();
     } else this.externalRounds = 0;
   }
 
   /** Heals and solved placements written into the document (no undo step). */
   private absorb(r: BuildReply) {
+    this.absorbed = r.heals.length > 0;
     for (const h of r.heals) {
       const m = this.doc.mates.find((x) => x.id === h.mate);
       if (m?.refs[h.side]) m.refs[h.side].entity = h.entity;
@@ -309,7 +334,9 @@ export class AssemblySession {
     for (const out of r.instances) {
       if (out.state === "suppressed") continue;
       const i = byId.get(out.id);
-      if (i) i.transform = out.transform;
+      if (!i) continue;
+      this.absorbed ||= !sameTransform(i.transform, out.transform);
+      i.transform = out.transform;
     }
     const errs = r.components.filter((c) => c.error).map((c) => c.error);
     if (errs.length) this.app.flash(errs.join("; "), "error");
@@ -857,8 +884,8 @@ export class AssemblySession {
 
   private dragRequest(d: Dragging, target: Vec3): Promise<DragReply | null> {
     const move = sub(target, d.start);
-    const drag = (to: Vec3) => invoke<DragReply>("asm_drag", { instance: d.instance, grab: d.grab, target: to, lever: d.lever });
-    const place = (t: Transform) => invoke<DragReply>("asm_place", { instance: d.instance, to: t });
+    const drag = (to: Vec3) => invoke<DragReply>("asm_drag", { session: this.engine, instance: d.instance, grab: d.grab, target: to, lever: d.lever });
+    const place = (t: Transform) => invoke<DragReply>("asm_place", { session: this.engine, instance: d.instance, to: t });
     const e = this.movePM?.entity;
     switch (d.how) {
       case "free":
@@ -1051,13 +1078,13 @@ export class AssemblySession {
         ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as Vec3[]).forEach((ax, k) => {
           if (v[k]) t = rotated(t, t.position, ax, (v[k] * Math.PI) / 180);
         });
-        r = await invoke<DragReply>("asm_place", { instance: id, to: t });
+        r = await invoke<DragReply>("asm_place", { session: this.engine, instance: id, to: t });
       } else {
         // The component's origin goes to the position, or by the delta: a pure
         // translation, or the nearest placement the mates allow.
         const p = inst.transform.position;
         const by: Vec3 = pm.move === "toXYZ" ? sub(v, p) : [...v];
-        r = await invoke<DragReply>("asm_place", { instance: id, to: translated(inst.transform, by) });
+        r = await invoke<DragReply>("asm_place", { session: this.engine, instance: id, to: translated(inst.transform, by) });
       }
       moved = moved || r.moved;
       this.takePlacements(r);
@@ -1070,7 +1097,7 @@ export class AssemblySession {
   /** Mass properties of the occurrences at their placements and combined (H1a: densities,
    * Selected items, Include hidden bodies/components, the assembly's override). */
   massProps(options?: MassOptions): Promise<MassReply> {
-    return invoke<MassReply>("asm_mass", options ? { quality: this.quality, options } : { quality: this.quality });
+    return invoke<MassReply>("asm_mass", { session: this.engine, quality: this.quality, ...(options ? { options } : {}) });
   }
 
   /**
@@ -1081,7 +1108,7 @@ export class AssemblySession {
   async measure(items: SelItem[]): Promise<AsmMeasureReply | null> {
     const picks = items.flatMap((s) => ((s.kind === "face" || s.kind === "edge" || s.kind === "vertex") && "body" in s && s.body !== undefined ? [{ occ: s.body, kind: s.kind, index: s.id }] : []));
     if (!picks.length) return null;
-    return invoke<AsmMeasureReply>("asm_measure", { picks, quality: this.quality });
+    return invoke<AsmMeasureReply>("asm_measure", { session: this.engine, picks, quality: this.quality });
   }
 
   /**
@@ -1145,6 +1172,7 @@ export class AssemblySession {
     this.app.changed();
     try {
       const r = await invoke<InterferenceReply>("asm_interference", {
+        session: this.engine,
         selected: pm.selected,
         coincidence: pm.coincidence,
         subassemblies: pm.subassemblies,
@@ -1462,18 +1490,19 @@ export class AssemblySession {
    * others stay edited in memory: the assembly still shows them, and the document stays
    * modified until they are saved or discarded.
    */
-  async save(path: string, components: string[] = Object.keys(this.overrides)): Promise<boolean> {
+  async save(path: string, components: string[] = this.unsaved()): Promise<boolean> {
     try {
       for (const file of components) {
         if (!(file in this.overrides)) continue;
-        await saveComponent(file, this.overrides[file], this.overrides, this.quality);
+        await saveComponent(file, this.overrides[file], this.overrides, this.quality, this.engine);
       }
-      const r = await invoke<{ doc: AssemblyDocument }>("asm_save", { doc: this.doc, path, from: this.path, quality: this.quality, overrides: this.overrides });
-      for (const file of components) delete this.overrides[file];
+      const r = await invoke<{ doc: AssemblyDocument }>("asm_save", { session: this.engine, doc: this.doc, path, from: this.path, quality: this.quality, overrides: this.overrides });
+      for (const file of components) this.app.documents.saved(file);
       this.doc = r.doc;
       this.path = path;
       this.doc.name = path.replace(/\\/g, "/").split("/").pop()!.replace(/\.[^.]+$/, "");
-      this.app.dirty = Object.keys(this.overrides).length > 0;
+      this.app.documents.saved(path, JSON.stringify(this.doc));
+      this.app.dirty = false;
       this.app.flash(`Saved ${this.doc.name}`);
       return true;
     } catch (e) {
@@ -1576,17 +1605,21 @@ function qmul(a: Transform["rotation"], b: Transform["rotation"]): Transform["ro
   ];
 }
 
+const sameTransform = (a: Transform, b: Transform) =>
+  a.position.every((v, k) => Math.abs(v - b.position[k]) < 1e-9) && a.rotation.every((v, k) => Math.abs(v - b.rotation[k]) < 1e-9);
+
 /** Writes a component opened from an assembly and edited (`file` → its document text): a
  * part's JSON, or a sub-assembly through the engine (its caches refreshed). */
-export async function saveComponent(file: string, text: string, overrides: Record<string, string>, quality: number) {
-  if (/\.ocasm$/i.test(file)) await invoke("asm_save", { doc: JSON.parse(text), path: file, from: file, quality, overrides });
+export async function saveComponent(file: string, text: string, overrides: Record<string, string>, quality: number, session = 0) {
+  if (/\.ocasm$/i.test(file)) await invoke("asm_save", { session, doc: JSON.parse(text), path: file, from: file, quality, overrides });
   else await invoke("app_write_text", { path: file, text });
 }
 
 /** Opens an `.ocasm` file through the engine. */
 export async function openAssembly(app: App, path: string): Promise<AssemblySession> {
-  const r = await invoke<{ doc: AssemblyDocument; sourceVersion: number }>("asm_open", { path });
-  const s = new AssemblySession(app, r.doc, path);
+  const engine = nextNumber();
+  const r = await invoke<{ doc: AssemblyDocument; sourceVersion: number }>("asm_open", { session: engine, path });
+  const s = new AssemblySession(app, r.doc, path, engine);
   s.doc.name = path.replace(/\\/g, "/").split("/").pop()!.replace(/\.[^.]+$/, "");
   return s;
 }

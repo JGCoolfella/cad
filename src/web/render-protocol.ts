@@ -41,6 +41,8 @@ export type ToRender =
   /** `view_box`'s `req` as JSON. */
   | { t: "box"; id: number; json: string }
   | { t: "stats"; id: number }
+  /** The last frame, at most `max` pixels on its longer side (`view_thumb`). */
+  | { t: "thumb"; id: number; max: number }
   | { t: "drawn"; id: number }
   | { t: "info"; id: number };
 
@@ -48,6 +50,6 @@ export type FromRender =
   | { t: "ready"; info: RenderInfo; adapter: string }
   | { t: "failed"; error: string }
   /** `ms`: a pick's time in the render worker, from its message to its reply (W1e measurements). */
-  | { t: "reply"; id: number; json?: string; error?: string; ms?: number }
+  | { t: "reply"; id: number; json?: string; data?: ArrayBuffer; error?: string; ms?: number }
   /** A frame was drawn (its commands submitted): its `seq` and CPU time since it arrived. */
   | { t: "drawn"; seq: number; cpuMs: number };

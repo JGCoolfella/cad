@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import type { App } from "../app/app";
-import { CMD, runCommand, type Ctx } from "../commands/commands";
+import { CMD, numberKey, runCommand, type Ctx } from "../commands/commands";
 import { Icon } from "./icons";
 
 type Entry = string | "-" | { label: string; items: Entry[] };
 
 const MENUS: { label: string; items: Entry[] }[] = [
-  { label: "File", items: ["file.new", "file.newAssembly", "file.newDrawing", "file.open", "file.makeDrawing", "-", "file.save", "file.saveAs", "-", "file.exportStep", "file.exportStl", "-", "file.print"] },
+  { label: "File", items: ["file.new", "file.newAssembly", "file.newDrawing", "file.open", "file.makeDrawing", "file.close", "-", "file.save", "file.saveAs", "file.saveAll", "-", "file.exportStep", "file.exportStl", "-", "file.print"] },
   {
     label: "Edit",
     items: [
@@ -102,21 +102,24 @@ export function TopBar({ app, ctx }: { app: App; ctx: Ctx }) {
               <div className="dropdown" onMouseDown={(e) => e.stopPropagation()}>
                 {m.label === "Window" ? (
                   <>
-                    {/* Assemblies a component was opened from (G1b): picking one returns to it. */}
-                    {app.asmStack.map((w, k) => (
+                    <MenuItems items={["window.switcher", "window.next", "window.previous", "-", "file.saveAll", "window.close", "window.closeAll", "-"]} ctx={ctx} close={() => setOpen(null)} />
+                    {/* The open documents, in tab order (M1). */}
+                    {app.documents.tabs.map((d, k) => (
                       <div
-                        key={k}
-                        className="mi"
+                        key={d.id}
+                        className={`mi ${d === app.documents.front ? "checked" : ""}`}
                         data-window={k}
                         onClick={() => {
-                          while (app.asmStack.length > k) app.returnToAssembly();
+                          app.showDocument(d);
                           setOpen(null);
                         }}
                       >
-                        {w.session.name}
+                        <span className="mi-icon">{d === app.documents.front ? "✓" : <Icon name={d.kind} size={14} />}</span>
+                        <span data-window-name="">{d.label}</span>
+                        {d.dirty ? " *" : ""}
+                        {k < 9 && app.documents.multiple && <span className="sc">{numberKey(app, k + 1, "tab")}</span>}
                       </div>
                     ))}
-                    <div className="mi checked">✓ {app.docName()}</div>
                   </>
                 ) : (
                   <MenuItems items={m.items} ctx={ctx} close={() => setOpen(null)} />

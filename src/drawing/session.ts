@@ -483,6 +483,7 @@ export class DrawingSession {
       this.path = path;
       this.doc.name = stem(path);
       this.app.dirty = false;
+      this.app.documents.saved(path, null);
       this.app.flash(`Saved ${this.doc.name}`);
       this.app.changed();
       return true;

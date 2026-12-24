@@ -305,6 +305,26 @@ async fn view_stats(s: State<'_, AppState>) -> Result<Option<view::FrameStats>, 
     answer(&s, ViewMsg::Stats).await
 }
 
+/// Show in Folder (M1): the system's file manager with the file selected.
+#[tauri::command]
+async fn app_show_in_folder(path: String) -> Result<(), String> {
+    let p = std::path::Path::new(&path);
+    if !p.is_file() {
+        return Err(format!("{path} was not found."));
+    }
+    #[cfg(windows)]
+    let r = {
+        use std::os::windows::process::CommandExt;
+        // Explorer wants `/select,` and the quoted path as one argument, with backslashes.
+        std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path.replace('/', "\\"))).spawn()
+    };
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg("-R").arg(p).spawn();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let r = std::process::Command::new("xdg-open").arg(p.parent().unwrap_or(p)).spawn();
+    r.map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// The last frame drawn, at most `max` pixels on its longer side (M1, a tab's picture):
 /// width and height (u32, little-endian), then RGBA rows. Empty when nothing was drawn.
 #[tauri::command]
@@ -533,6 +553,7 @@ fn main() {
             app_pick_file,
             app_read_text,
             app_write_text,
+            app_show_in_folder,
             view_frame,
             view_add_label,
             view_pick,
