@@ -308,6 +308,11 @@ fn point_to_point() {
         assert_eq!((&i["kind"], &i["snap"]), (&json!("point"), &json!(what)));
         close3(&i["point"], want, what);
     }
+    // Clicked along a line of sight: straight down at (20, 0.4), and at an angle.
+    let i = one(json!({ "kind": "snap", "of": side, "p": [20, 0.4, 1000], "dir": [0, 0, -1], "tol": 1 }));
+    close3(&i["point"], [20.0, 0.0, 8.0], "seen from above");
+    let i = one(json!({ "kind": "snap", "of": side, "p": [-79.9, 100, 108], "dir": [1, -1, -1], "tol": 1 }));
+    close3(&i["point"], [20.1, 0.0, 8.0], "seen at an angle");
     p.distance(&mut e, &snap(&side, [59.0, 0.0, 8.0], 2.0), &snap(&rim, [18.0, 15.0, 8.0], 1.0), Value::Null, (42f64 * 42.0 + 225.0).sqrt());
 }
 

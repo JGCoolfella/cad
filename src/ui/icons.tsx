@@ -59,6 +59,13 @@ const yellowBlock = (x = 0, y = 0, h = 8) => block("url(#oc-y)", "#f0bc2c", "url
 const greyBlock = (x = 0, y = 0, h = 8) => block("url(#oc-g)", "#c3cad4", "url(#oc-gd)", x, y, h);
 const sketchRect = (d: string) => <path d={d} stroke={SK} strokeWidth="1.5" fill="none" />;
 const pt = (x: number, y: number, c = SKD) => <circle cx={x} cy={y} r="1.6" fill={c} />;
+const circles = <path d="M11 7 A4 4 0 1 0 3 7 A4 4 0 1 0 11 7 M21 17 A4 4 0 1 0 13 17 A4 4 0 1 0 21 17" stroke={SK} strokeWidth="1.4" />;
+const sheet = <path d="M3 19 L8 13 H22 L17 19 Z" fill="#dce9fb" stroke={SKD} />;
+const glyph = (t: string, x: number, y: number, size: number) => (
+  <text x={x} y={y} fontSize={size} textAnchor="middle" fontFamily="Segoe UI, sans-serif" fontWeight="600" fill={O} stroke="none">
+    {t}
+  </text>
+);
 const sparkle = (x: number, y: number) => <path d={`M${x} ${y - 3} L${x + 0.8} ${y - 0.8} L${x + 3} ${y} L${x + 0.8} ${y + 0.8} L${x} ${y + 3} L${x - 0.8} ${y + 0.8} L${x - 3} ${y} L${x - 0.8} ${y - 0.8} Z`} fill="#ffd23f" stroke="#a07a00" strokeWidth="0.5" />;
 
 /** Wireframe cube used by display-style icons. */
@@ -217,6 +224,24 @@ export const ICONS: Record<string, IconFn> = {
   error: (s) => svg(s, <circle key="a" cx="12" cy="12" r="10" fill={RED} />, <path key="b" d="M8 8 L16 16 M16 8 L8 16" stroke="#fff" strokeWidth="2.6" />),
   warning: (s) => svg(s, <path key="a" d="M12 2.5 L22.5 21 H1.5 Z" fill="#f2b705" stroke="#9a7300" strokeWidth="1" strokeLinejoin="round" />, <path key="b" d="M12 9 V14.5" stroke="#3a2c00" strokeWidth="2.6" strokeLinecap="round" />, <circle key="c" cx="12" cy="18" r="1.5" fill="#3a2c00" />),
   pin: (s) => svg(s, <path key="a" d="M9 3 H15 L14 10 L18 14 H6 L10 10 Z" fill="#fff" stroke={O} />, <path key="b" d="M12 14 V21" stroke={O} strokeWidth="1.4" />),
+  // Measure's toolbar (H1b).
+  measCenter: (s) => svg(s, circles, <path key="d" d="M7 7 L17 17" stroke={RED} strokeWidth="1.4" />, pt(7, 7, RED), pt(17, 17, RED)),
+  measMin: (s) => svg(s, circles, <path key="d" d="M10 10 L14 14" stroke={RED} strokeWidth="1.8" />),
+  measMax: (s) => svg(s, circles, <path key="d" d="M4 4 L20 20" stroke={RED} strokeWidth="1.4" />, pt(4, 4, RED), pt(20, 20, RED)),
+  measCustom: (s) => svg(s, circles, <path key="d" d="M7 7 L14 14" stroke={RED} strokeWidth="1.4" />, pt(7, 7, RED), pt(14, 14, RED)),
+  measUnits: (s) => svg(s, <rect key="a" x="2" y="13" width="20" height="7" rx="1" fill="url(#oc-y)" stroke="#a07a00" />, <path key="b" d="M6 13 V16 M10 13 V17 M14 13 V16 M18 13 V17" stroke="#7a5a00" />, glyph("0.01", 12, 9.5, 8)),
+  measXyz: (s) => svg(s, <path key="x" d="M4 20 H20" stroke={RED} strokeWidth="1.6" />, <path key="y" d="M20 20 V8" stroke={GRN} strokeWidth="1.6" />, <path key="d" d="M4 20 L20 8" stroke={SK} strokeWidth="1.6" strokeDasharray="3 2" />, pt(4, 20), pt(20, 8)),
+  measPoint: (s) => svg(s, <path key="a" d="M5 19 L19 5" stroke={SK} strokeWidth="1.6" />, <circle key="b" cx="5" cy="19" r="3" fill="#fff" stroke={RED} strokeWidth="1.4" />, <circle key="c" cx="19" cy="5" r="3" fill="#fff" stroke={RED} strokeWidth="1.4" />),
+  measOrigin: (s) => svg(s, <path key="a" d="M6 18 H20 M6 18 V4 M6 18 L14 11" stroke={O} strokeWidth="1.4" />, pt(6, 18, RED)),
+  measProject: (s) => svg(s, sheet, <path key="b" d="M6 5 L18 9" stroke={RED} strokeWidth="1.8" />),
+  measScreen: (s) => svg(s, <rect key="a" x="3" y="4" width="18" height="12" rx="1" fill="#eaf2ff" stroke={O} />, <path key="b" d="M9 20 H15 M12 16 V20" stroke={O} />, <path key="c" d="M7 12 L17 8" stroke={RED} strokeWidth="1.6" />),
+  measFace: (s) => svg(s, sheet, <path key="b" d="M6 5 L18 9 M6 5 V17 M18 9 V16" stroke={RED} strokeWidth="1.2" strokeDasharray="2.5 1.5" />, <path key="c" d="M6 17 L18 16" stroke={RED} strokeWidth="1.8" />),
+  measHistory: (s) => svg(s, <circle key="a" cx="12" cy="12" r="8.5" fill="#fff" stroke={O} strokeWidth="1.3" />, <path key="b" d="M12 7 V12 L16 14" stroke={SK} strokeWidth="1.6" />),
+  measSensor: (s) => svg(s, <circle key="a" cx="12" cy="15" r="2.5" fill={RED} />, <path key="b" d="M7 11 A7 7 0 0 1 17 11 M4 8 A11 11 0 0 1 20 8" stroke={O} strokeWidth="1.4" />),
+  measCallout: (s) => svg(s, <path key="a" d="M4 20 L10 12" stroke={RED} strokeWidth="1.4" />, <rect key="b" x="9" y="4" width="12" height="9" fill="#fff" stroke={O} />, <path key="c" d="M11 7 H19 M11 10 H16" stroke={SK} />),
+  measCopy: (s) => svg(s, <rect key="a" x="4" y="4" width="11" height="13" fill="#fff" stroke={O} />, <rect key="b" x="9" y="8" width="11" height="13" fill="#eaf2ff" stroke={O} />),
+  fontUp: (s) => svg(s, glyph("A", 9, 19, 15), <path key="b" d="M19 14 V6 M16 9 L19 5.5 L22 9" stroke={GRN} strokeWidth="1.6" />),
+  fontDown: (s) => svg(s, glyph("A", 9, 19, 12), <path key="b" d="M19 6 V14 M16 11 L19 14.5 L22 11" stroke={RED} strokeWidth="1.6" />),
   search: (s) => svg(s, <circle key="a" cx="10" cy="10" r="6" stroke={O} strokeWidth="1.8" />, <path key="b" d="M14.5 14.5 L20.5 20.5" stroke={O} strokeWidth="2.2" />),
   // ---------------------------------------------------------------- sketch tool families
   midpointLine: (s) => svg(s, <path key="a" d="M4 20 L20 4" stroke={SK} strokeWidth="1.8" />, pt(4, 20), pt(20, 4), <circle key="m" cx="12" cy="12" r="2.2" fill="#fff" stroke={RED} strokeWidth="1.3" />),

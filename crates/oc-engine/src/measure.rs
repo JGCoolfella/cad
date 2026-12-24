@@ -50,8 +50,15 @@ pub enum MeasureRef {
     /// an entity that is not in `sketch` is reported as missing.
     Sketch { frame: crate::engine::Frame, sketch: Box<oc_doc::SketchData>, entity: String },
     /// Point-to-Point: the point of `of` nearest `p`, or its end, middle, quadrant or centre
-    /// point if one lies within `tol` of `p`.
-    Snap { of: Box<MeasureRef>, p: P3, tol: f64 },
+    /// point if one lies within `tol` of it. With `dir`, `p` and `dir` are the line of sight of
+    /// the click and the point of `of` nearest to that line is meant.
+    Snap {
+        of: Box<MeasureRef>,
+        p: P3,
+        #[serde(default)]
+        dir: Option<P3>,
+        tol: f64,
+    },
 }
 
 impl MeasureRef {
@@ -303,10 +310,14 @@ fn operand(k: &OcctKernel, r: &MeasureRef, on: Option<Located>, f: &Coords) -> R
                 }
             }
         }
-        MeasureRef::Snap { of, p, tol } => match operand(k, of, on, f)? {
+        MeasureRef::Snap { of, p, dir, tol } => match operand(k, of, on, f)? {
             None => None,
             Some(o) => {
-                let (q, snap) = snap(k, &o, *p, *tol)?;
+                let p = match dir.and_then(v3::unit) {
+                    Some(d) => minimum(k, &Operand::axis(*p, d), &o)?.b,
+                    None => *p,
+                };
+                let (q, snap) = snap(k, &o, p, *tol)?;
                 let mut o = point(q, "point");
                 o.item["snap"] = json!(snap);
                 Some(o)

@@ -1362,6 +1362,15 @@ export class SketchEditor {
     const h = this.resolveHit(this.hitTest(e.sx, e.sy));
     const mode = e.ctrl ? "toggle" : e.shift ? "add" : "replace";
     const model = h ? null : this.modelHit(e.sx, e.sy);
+    const measure = this.app.measure;
+    if (measure.measuring) {
+      // Measure: a click adds an entity, a point or a part of the model, or removes it.
+      const item: SelItem | null = h ? (h.kind === "point" ? { kind: "skPoint", id: h.id } : h.kind === "entity" ? { kind: "skEntity", id: h.id } : null) : model;
+      if (!item) {
+        if (!h && !measure.pickingProjection) measure.clear();
+      } else if (!measure.pick(item, this.app.viewHooks.sight?.(e.sx, e.sy, item))) this.app.select(item, "toggle");
+      return;
+    }
     if (model && model.kind !== "face") {
       // Model edges and vertices are selectable in a sketch. They are selected as the sketch
       // geometry that references them, so relations and dimensions can use them; those that

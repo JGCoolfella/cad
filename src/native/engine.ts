@@ -5,9 +5,10 @@
  * arrays, decoded here without copying (`unpack`; assembly build replies use it too, G3d).
  */
 import type { EdgeSig, FaceSig, Feature, Frame, RebuildResult } from "../core/types";
-import type { ConvertedCurve, MeasureRef, MeasureResult } from "../kernel/protocol";
+import type { ConvertedCurve } from "../kernel/protocol";
 import type { KernelApi } from "../kernel/client";
 import type { MassOptions, PartMassReply } from "../app/massProps";
+import type { MeasureOptions, MeasureRef, MeasureReply } from "../app/measure";
 import { invoke } from "./tauri";
 
 type Pending = { resolve: (v: RebuildResult) => void; reject: (e: Error) => void };
@@ -91,8 +92,9 @@ export class NativeKernelClient implements KernelApi {
     return invoke<ConvertedCurve[]>("engine_convert", { features, frame, edges, faces });
   }
 
-  measure(features: Feature[], refs: MeasureRef[]) {
-    return invoke<MeasureResult | null>("engine_measure", { features, refs });
+  /** Evaluate > Measure (H1b): every value from the exact geometry. */
+  measure(features: Feature[], refs: MeasureRef[], options: MeasureOptions) {
+    return invoke<MeasureReply>("engine_measure", { features, refs, options });
   }
 
   clearCache() {

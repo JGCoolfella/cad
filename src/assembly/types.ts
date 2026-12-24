@@ -195,17 +195,6 @@ export interface InterferenceReply {
   timeMs: number;
 }
 
-/** Assembly Measure (G1c): the picked entities at their placements, and the minimum
- * distance between the first two. */
-export interface AsmMeasureReply {
-  items: (
-    | { kind: "face"; area: number; center: Vec3; dir: Vec3 | null }
-    | { kind: "edge"; length: number; circle: { center: Vec3; diameter: number } | null; dir: Vec3 | null }
-    | { kind: "vertex"; point: Vec3 }
-  )[];
-  distance: { distance: number; p1: Vec3; p2: Vec3 } | null;
-}
-
 export interface DragReply {
   moved: boolean;
   instances: { id: Id; transform: Transform }[];

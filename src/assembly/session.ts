@@ -15,6 +15,7 @@ import { activateDisplayState, addDisplayState, applyAssembly, captureAssembly, 
 import type { App, SelItem } from "../app/app";
 import type { Id, Vec3 } from "../core/types";
 import type { MassOptions } from "../app/massProps";
+import type { MeasureOptions, MeasureRef, MeasureReply } from "../app/measure";
 import { invoke } from "../native/tauri";
 import { SmartMates } from "./smart";
 import { decodeBuild, StaleBase } from "./buildReply";
@@ -25,7 +26,6 @@ import {
   type Align,
   type AssemblyDocument,
   type DisplayMode,
-  type AsmMeasureReply,
   type BuildReply,
   type DragReply,
   type InterferenceReply,
@@ -1072,15 +1072,9 @@ export class AssemblySession {
     return invoke<MassReply>("asm_mass", options ? { quality: this.quality, options } : { quality: this.quality });
   }
 
-  /**
-   * Measure (Evaluate > Measure) on faces, edges and vertices picked in the graphics area:
-   * each at its occurrence's placement, and the minimum distance between the first two.
-   * Null when nothing measurable is picked.
-   */
-  async measure(items: SelItem[]): Promise<AsmMeasureReply | null> {
-    const picks = items.flatMap((s) => ((s.kind === "face" || s.kind === "edge" || s.kind === "vertex") && "body" in s && s.body !== undefined ? [{ occ: s.body, kind: s.kind, index: s.id }] : []));
-    if (!picks.length) return null;
-    return invoke<AsmMeasureReply>("asm_measure", { picks, quality: this.quality });
+  /** Measure (H1b): items at their occurrences' placements, with the tool's options. */
+  measure(refs: MeasureRef[], options: MeasureOptions): Promise<MeasureReply> {
+    return invoke<MeasureReply>("asm_measure", { refs, options, quality: this.quality });
   }
 
   /**

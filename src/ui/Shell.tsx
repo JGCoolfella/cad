@@ -534,7 +534,7 @@ export function Shell({ app }: { app: App }) {
             </div>
           )}
           {app.modify && (app.editor || app.modify.target) && <ModifyBox key={app.modify.dimId} app={app} />}
-          {app.measureOpen && <MeasureDialog app={app} />}
+          {app.measureOpen && <MeasureDialog app={app} ctx={ctx} />}
           {app.asm?.isolated && (
             <div className="isolate-bar" data-isolate-bar="">
               <span>Isolate</span>

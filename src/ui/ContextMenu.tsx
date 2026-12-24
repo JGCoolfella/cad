@@ -68,6 +68,8 @@ const TREE_TAIL: MI[] = [{ cmd: "feat.goTo" }, { cmd: "feat.createFolder" }, { c
 /** Menu + toolbar for a right-click (or the toolbar alone for a left-click selection). */
 export function buildMenu(ctx: Ctx, item: SelItem | null, where: "graphics" | "tree"): MenuSpec {
   const { app } = ctx;
+  // Measure (H1b): the measured items stay; Select turns measuring off until its dialog is clicked.
+  if (app.measure.measuring && where === "graphics") return { toolbar: [], items: [{ cmd: "measure.select" }, { cmd: "measure.clear" }, { cmd: "measure.history" }, { sep: true }, ...ZOOM_PAN_ROTATE] };
   // Right-clicking in the tree always acts on the tree item, also while sketching.
   if (item && (where === "tree" || !app.sketch) && !app.isSelected(item)) app.select(item);
   // ------------------------------------------------------------ in a sketch
