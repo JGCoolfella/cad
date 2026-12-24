@@ -3,22 +3,83 @@ OpenCAD is a from-scratch parametric 3D CAD application with a familiar workflow
 **Try it in the browser:** https://cad.greendealer.co.nz
 
 ## Downloads
-- **Windows:** `OpenCAD-0.11.0-win-x64-setup.exe` (installer).
+- **Windows:** `OpenCAD-0.12.0-win-x64-setup.exe` (installer).
 - **Browser:** https://cad.greendealer.co.nz runs the same engine as the Windows app.
 - **macOS:** no installer for this release. Use the browser version, or the 0.4.2 `.dmg`.
 - `occt-8.0.1-source.tar.gz`: the source of Open CASCADE 8.0.1, the geometry library the
   installer ships as replaceable DLLs and the browser version links in (LGPL 2.1 with the
   Open CASCADE exception).
-- `opencad-web-relink-kit-0.11.0.zip`: the browser engine's object files and link command,
+- `opencad-web-relink-kit-0.12.0.zip`: the browser engine's object files and link command,
   to rebuild it with a modified Open CASCADE (see its `README.txt`).
 
 The installer is not code-signed yet:
 - **Windows:** SmartScreen may say "Windows protected your PC". Click **More info → Run anyway**.
 
-**Upgrading:** 0.11.0 installs over 0.10.0 down to 0.5.0. Parts and assemblies stay
-compatible with 0.7.0 and later both ways; a part or assembly whose mass properties you
-override keeps the override in its file, which earlier versions ignore. Drawings
-(`.ocdrw`) are new and need 0.11.0. From 0.4.x, see "Upgrading from 0.4.x" under 0.5.0.
+**Upgrading:** 0.12.0 installs over 0.11.0 down to 0.5.0. It opens everything earlier
+versions saved. The other way round:
+- Drawings saved by 0.12.0 need 0.12.0: 0.11.0 cannot open them.
+- Parts that use the new fillet, chamfer or shell options need 0.12.0 as well. All other parts,
+  and assemblies, still open in 0.7.0 and later.
+
+**Your existing shells may change slightly.** Around the outside of an outward shell, and at
+concave edges, walls now meet in sharp edges; they used to be rounded. Such a part gets the new
+shape the next time it is rebuilt, and a feature or mate placed on one of the rounded faces says
+that its reference is missing.
+
+From 0.4.x, see "Upgrading from 0.4.x" under 0.5.0.
+
+## What's new in 0.12.0
+**Document tabs.** Work on several parts, assemblies and drawings at once, in both apps.
+- Every document has its own tab, with its own undo history, selection, view, open sketch and
+  feature tree. Drag tabs to reorder them, close with the middle mouse button, right-click for
+  Save, Close Others, Close All, Copy Path and more.
+- **Ctrl+Tab** shows pictures of the open documents, most recently used first (in the browser
+  also **Ctrl+`**). **Alt+1 to Alt+9** goes straight to a tab.
+- Open a part from its assembly and it gets a tab beside it. The trail next to the tabs,
+  `Assembly › Part`, takes you back with the part selected.
+- A change shows in every open assembly and drawing that uses the part, saved or not.
+- Closing a tab, several tabs or the window lists everything unsaved, so nothing is lost
+  unseen (closing the browser page brings the browser's own warning). The Window menu has
+  Save All.
+- Switching is quick: an assembly of 10,000 components shows in under a tenth of a second on
+  our test PC.
+
+**Fillets, chamfers and shell.**
+- **Face fillet** and **Full round fillet**, **Multiple radius** (a radius of its own for every
+  edge), and radii that change along an edge at control points.
+- Chamfer: **Vertex**, **Offset Face** and **Face Face**.
+- Shell: **Multi-thickness Faces**, walls thicker than the part's fillets, and closed hollow
+  parts (no face removed).
+- Where a shape cannot be made, the feature says why. Setback fillets are not there yet.
+
+**Measure, complete.** For parts and assemblies, in both apps:
+- Distances between centres, the nearest or the farthest points of circles and cylinders;
+  normal distance, angle, and dX, dY, dZ from the origin or a coordinate system.
+- **Point-to-Point** with snapping to ends, midpoints, centres and quadrants; distances
+  **projected** on the screen, a face or a plane; total length and area.
+- Sketch entities, planes, axes and points can be measured too.
+- Your choice of units and precision, results shown on the model, and a history.
+- **Measure** and **Mass Properties** now stay open while you work and show the document in
+  front. Mass Properties greys values that are out of date.
+
+**Drawings, second step.**
+- The **View Palette**: drag any of a model's views onto the sheet. **Model View** places one by
+  a click, and **Projected View** goes on from there, also isometric.
+- Select a view to change its orientation, configuration, scale, hidden lines and tangent edges.
+- **Several sheets** per drawing: add, rename, reorder and delete them at the bottom.
+- **Drawings of assemblies.**
+- Views follow the model, including changes you have not saved yet. A saved drawing opens with
+  its views at once.
+- Not yet: dimensions and annotations (next), section and detail views, printing and PDF/DXF.
+
+**Fixed.**
+- A change made while a document was being saved could be lost without a warning, because the
+  document counted as saved. It now stays, as an unsaved change.
+- Shelling a part with fillets could leave it solid without a word. Walls thicker than the
+  fillets now build; some shells where a hole runs into a fillet still cannot be made, and now
+  say so.
+- With a fillet's preview showing, picking another edge could take a different one, and editing
+  a fillet could drop edges it had.
 
 ## What's new in 0.11.0
 **Drawings (first step; Windows app and browser).**

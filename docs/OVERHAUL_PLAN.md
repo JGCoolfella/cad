@@ -914,6 +914,8 @@ inside a track in order. Sizes as in section 6; an L package may be split when i
   - The corner patch where three fillets of flat faces meet, with a setback distance per edge.
   - Checks: the patch tangent to its fillets and faces within a stated angle; the volume
     against a finely sampled reference; the torture set.
+  - With it: shells where the wall of a hole runs from a flat face into a fillet (section 8,
+    review of 2026-12-24). They are refused today.
 - [ ] **M6 (L; likely M6a curves and threads, M6b holes) Curves, threads and holes.**
   - Curves: Helix and Spiral (pitch, revolutions or height, taper, start angle,
     direction), Projected Curve, Split Line (projection, intersection), Composite Curve,
@@ -6525,6 +6527,27 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
     views (76 views, 2,411 hidden pieces: 1,549 not drawn, 49 in part): no point of a hidden
     line is missing, no line or arc is drawn twice. Curves that overlap only in part (some
     ellipses in isometric views) stay whole.
+    - `drawing-views.js` expected dashes in the front view as well as the top view. Those in the
+      front view were the fault itself: seen from the front, everything hidden of this block with
+      its through hole lies under a visible edge. It now expects hidden edges there and none
+      dashed, and exactly the two sides of the hole dashed in the top view (its own commit).
+  - **Found while trying the release build by hand, and fixed.** In a low window (768 px) the
+    View Palette's last row was cut off and could not be reached, and could push the whole window
+    up. The task pane now scrolls; `drawing-views.js` checks it in a window 420 px high.
+  - **Found and still open: a shell where the wall of a hole runs from a flat face into a
+    fillet.** Block 60 x 30 x 20, one edge r 10 (the round starts 10 below the top face), a
+    through hole beside or in it, one end open, t 1:
+
+    | Hole | Shell |
+    |---|---|
+    | r 7, 2 into the round (also t 0.2 to 4, outward, or the fillet made after the hole) | error |
+    | r 5, touching the round; r 4, 1 from it, so that its wall touches | error |
+    | r 3.5, 1.5 from the round | right |
+    | r 3 centred on its edge, r 2 inside it | right; the fillet made after such a hole is refused |
+    | Any of them made after the shell | right |
+
+    0.11.0 gave the part back unchanged and called it shelled; since M5a the feature says that it
+    failed. Listed with M5b.
   - **Review (2026-12-24),** re-run independently, one check window at a time:
     - Each branch alone: Rust 354 (M1a), 357 (H2b1), 357 (H1b) and 367 (M5a) passed, 0 failed;
       clippy, typecheck and unit tests clean. M1a before its save fix and M5a before its final
