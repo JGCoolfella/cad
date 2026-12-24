@@ -834,6 +834,11 @@ inside a track in order. Sizes as in section 6; an L package may be split when i
        order and folders.
     10. *Electron* keeps one document: there the same calls replace the open document, after
        asking, as before.
+  - [x] **M1a (L) Document tabs**: everything above except split view — **done 2026-12-24
+    (section 8), not merged.**
+  - [ ] **M1b (M) Split view** (two documents side by side) and the 2- and 4-viewport layouts
+    of one document. Needs several scenes and cameras per frame in `oc-view`; the documents'
+    own views and the meshes shared between them are there since M1a.
 - [ ] **M2 (M–L) Sessions, recovery and recent documents.** After M1.
   - Browser: the session survives a reload or a browser restart: the open tabs, the active
     one, each document's view and its unsaved edits, journalled in the browser's storage
@@ -6135,3 +6140,89 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
     documents, file associations, drag and drop.
   - Phase H continues beside it.
   - Written up as phase M (section 6).
+- 2026-12-24 **M1a done: document tabs** (branch `claude/m1-document-tabs-06bb53`). The
+  design (ten points) and the split into M1a and M1b are under M1 in phase M; how it works is
+  in `docs/ARCHITECTURE.md`, "Document tabs".
+  - **What there is.** Parts, assemblies and drawings open in tabs over the graphics area, in
+    the desktop app and the browser. Each keeps its own undo, selection, view, FeatureManager
+    state, open sketch and PropertyManager. The switcher (Ctrl+Tab) shows pictures, most
+    recently used first. The trail `Assembly › Component<1>` leads back to the parent with the
+    component selected; the assembly tab's menu opens its components; a drawing's tab names its
+    model. An edit in one tab shows in every tab that uses the document. Save Modified
+    Documents covers closing one tab, others, all, and the window or page; Window has Save All
+    and Close All. Electron keeps one document.
+  - **Refactor first.** Per-document state moved into `DocumentState` with `App`'s fields as
+    accessors, as a commit of its own (`4a8323e`); smoke, assembly and drawing passed on it
+    unchanged.
+  - **Measured** (desktop app, release build, RTX 5070 Ti; median of 8 switches, from the
+    switch to the first frame drawn; `tabs-scale.js`):
+
+    | Switch to | Frame | Target | With no background meshes on the GPU |
+    |---|---|---|---|
+    | the 10 000-component assembly | 86 ms | 250 ms | 141 ms |
+    | a part of it | 16 ms | 100 ms | 32 ms |
+    | another small part | 12 ms | 100 ms | 14 ms |
+
+    Nothing is rebuilt by a switch; it holds the UI thread for 0.3 ms. After an edit of one
+    part, the assembly's tab shows its last build after 114 ms and the rebuilt one after
+    148 ms (one part regenerated).
+  - **Memory.** In the background that assembly holds 6 MB on the GPU (100 different parts, so
+    far below the 512 MB budget) and stays in main memory (process 256 MB shown, 251 MB in the
+    background, 136 MB at the start). Closing it gives back little at once (247 MB),
+    probably because the regeneration cache keeps its parts within its own budget (not looked
+    into); the geometry hosts (253 MB) stay running.
+  - **WebView2 passes the shortcuts through**: Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+F6, Alt+1,
+    Ctrl+W and Ctrl+F4, sent as real key presses to the window, all reached the page and did
+    their work.
+  - **Found and fixed on the way.**
+    - A discarded edit left its geometry behind: a lightweight component's mates use the
+      geometry stored in the document, which was the edited part's after its heal. Components
+      that differed from the file's cache are now resolved for the rest of the session
+      (`Cache::strayed`), inside sub-assemblies too. Three tests in
+      `oc-asm/tests/assembly.rs`; two of them failed before their fixes.
+    - An edit made while its file was being written counted as saved. It stays unsaved now
+      (parts; for assemblies see the follow-up).
+    - File names that differ in case are two files in the browser's workspace; the tabs took
+      them for one, as Windows does.
+  - **Deviations from the M1 entry.**
+    - Split view is M1b.
+    - Ctrl+1…8 stay the standard views; tabs have Alt+1…9 (question 1).
+    - The browser keeps Ctrl+Tab, Ctrl+W and Ctrl+F4 for itself in a normal tab, so there the
+      switcher is also Ctrl+` and Close also Alt+W.
+    - Closing the browser page with unsaved changes shows the browser's own question: a page
+      cannot show Save Modified Documents there.
+    - `assembly.js` changed where M1 changes behaviour: the component returned from is selected
+      (checked, then cleared before Mass Properties and Interference Detection), New opens a
+      tab, and Close All asks.
+  - **Limits.** Save As of a modified part to a new name gives up the old file's unsaved edit
+    in other documents. Saving onto a file open in another tab is refused.
+    `Documents.record()` has the front tab's camera as of the last switch (M2 stores the live
+    one).
+  - **Follow-up (older than M1, not fixed here).** An edit made while an assembly is being
+    saved is lost: `AssemblySession.save` replaces the document with the one the engine
+    returns. Found by reading the code, not reproduced; a large assembly takes long enough to
+    save for it to happen.
+  - **Checks.**
+    - Rust: 354 passed, 0 failed, 18 ignored (`OC_RENDER_REQUIRE_GPU=1`); clippy clean.
+      `test:wasm` 283 passed, 0 failed, 19 ignored; `test:web-engine` passes.
+    - Typecheck, vitest 214/214 (20 for the document manager), `npm run build`,
+      `npm run build:web`.
+    - Desktop app: `tabs` (60 checks), `smoke`, `corpus` (equals the oracle), `picking`,
+      `assembly`, `configurations`, `lod`, `scale`, `massprops`, `drawing`, `tabs-scale` pass.
+    - Browser (Edge, WebGPU): `tabs` (60 checks), `smoke`, `corpus`, `picking`, `assembly`,
+      `configurations`, `files`, `massprops`, `drawing` pass. `web:lod` and `web:scale` were
+      not run.
+    - Electron `--smoke`: 7 faces, no errors.
+    - Failures on the way, all settled: the discarded edit above (`tabs`); four `assembly`
+      checks that expected nothing selected after a return, and one browser `tabs` check that
+      opened a file by its path in capitals (scenarios corrected, see the deviations).
+  - **Owner questions.**
+    1. *Number keys.* The M1 entry gives Ctrl+1…9 to tabs, but Ctrl+1…8 are SOLIDWORKS'
+       standard views and this app's already. Tabs have Alt+1…9; Options > General > Document
+       tabs swaps the two. Recommendation: keep it so.
+    2. *Closing a document that another open one shows* (a modified part whose assembly stays
+       open). It asks, and Don't Save gives the edit up in the assembly too. The alternative,
+       an option (🔍), closes the tab silently and keeps the edit in memory with the assembly.
+       Recommendation: keep asking, since nothing is then unsaved without being seen.
+    3. *When to do M1b (split view).* It is a renderer change and nothing else waits for it.
+       Recommendation: after M2 and M3, which matter more in daily use.

@@ -581,6 +581,11 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   (`files`), so a tab is out of date when one of them changed after its build, and is
   rebuilt when shown. A document changed from elsewhere (an in-context reference) takes the
   text as an undoable step.
+- **Giving an edit up.** A lightweight component's mates use the geometry stored in the
+  document, which an edit's heal replaced. A component once built with another part than its
+  file's cache has is therefore resolved for the rest of the session (`oc_asm::Cache::strayed`;
+  by path for one inside a sub-assembly), and a sub-assembly read from memory entirely
+  (`cache::EDITED`).
 - **Openers.** `loadDocument`, `newDocument`, `importStep`, `openAssembly(session)` and
   `openDrawing(session)` replace the front tab's document unless given `{ tab: true }`;
   `openPath` is what the UI uses: a file already open has its tab shown.
