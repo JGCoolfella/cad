@@ -194,12 +194,19 @@ struct Save {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct DrwOpen {
+    path: String,
+    overrides: Option<Overrides>,
+}
+
+#[derive(Deserialize)]
 struct DrwViews {
     doc: Box<oc_doc::DrawingDocument>,
     path: Option<String>,
     views: Vec<crate::drawing::ViewReq>,
     quality: f64,
     overrides: Option<Overrides>,
+    update: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -207,6 +214,8 @@ struct DrwSave {
     doc: Box<oc_doc::DrawingDocument>,
     path: String,
     from: Option<String>,
+    #[serde(default)]
+    views: Vec<crate::drawing::ViewReq>,
     overrides: Option<Overrides>,
 }
 
@@ -310,16 +319,16 @@ fn job(cmd: &str, a: Value) -> Result<(Job, Pending), String> {
             (Job::AsmSave { doc: x.doc, path: PathBuf::from(x.path), from: path(x.from), quality: x.quality, overrides: x.overrides.unwrap_or_default(), reply: tj }, json)
         }
         "drw_open" => {
-            let x: PathArg = args(cmd, a)?;
-            (Job::DrwOpen { path: PathBuf::from(x.path), reply: tj }, json)
+            let x: DrwOpen = args(cmd, a)?;
+            (Job::DrwOpen { path: PathBuf::from(x.path), overrides: x.overrides.unwrap_or_default(), reply: tj }, json)
         }
         "drw_views" => {
             let x: DrwViews = args(cmd, a)?;
-            (Job::DrwViews { doc: x.doc, path: path(x.path), views: x.views, quality: x.quality, overrides: x.overrides.unwrap_or_default(), reply: tb }, bytes)
+            (Job::DrwViews { doc: x.doc, path: path(x.path), views: x.views, quality: x.quality, overrides: x.overrides.unwrap_or_default(), update: x.update.unwrap_or(true), reply: tb }, bytes)
         }
         "drw_save" => {
             let x: DrwSave = args(cmd, a)?;
-            (Job::DrwSave { doc: x.doc, path: PathBuf::from(x.path), from: path(x.from), overrides: x.overrides.unwrap_or_default(), reply: tj }, json)
+            (Job::DrwSave { doc: x.doc, path: PathBuf::from(x.path), from: path(x.from), views: x.views, overrides: x.overrides.unwrap_or_default(), reply: tj }, json)
         }
         _ => return Err(format!("unknown command {cmd}")),
     })

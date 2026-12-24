@@ -10,6 +10,37 @@
 import { drawingArea, SCALES } from "./sheets";
 import type { Projection, Sheet, Side } from "./types";
 
+/** The size (model mm) of the box of a view's pieces. */
+export const sizeOf = (b: [number, number, number, number]): [number, number] => [b[2] - b[0], b[3] - b[1]];
+
+/**
+ * The scale for the first view on a sheet: as large as leaves room for the views usually
+ * projected from it (Standard 3 View's), `depth` being the model's size along the view.
+ */
+export const autoScale1 = (sheet: Sheet, [w, h]: [number, number], depth: number) => autoScale(sheet, [[w, h], [w, depth], [depth, h]]);
+
+/**
+ * The side of a view's box (centre `c`, half sizes `half`) that the pointer `p` is on
+ * (Projected View): straight above, below or beside it while the pointer is over its width
+ * or height or closer to that direction than to a diagonal; else the diagonal.
+ */
+export function sideAt(c: [number, number], half: [number, number], p: [number, number]): Side {
+  const [dx, dy] = [p[0] - c[0], p[1] - c[1]];
+  const [ax, ay] = [Math.abs(dx), Math.abs(dy)];
+  const v = dy >= 0 ? "above" : "below";
+  const h = dx >= 0 ? "right" : "left";
+  const overWidth = ax <= half[0];
+  const overHeight = ay <= half[1];
+  if (overWidth && overHeight) return ax / half[0] > ay / half[1] ? h : v;
+  if (overWidth) return v;
+  if (overHeight) return h;
+  // Within 22.5° of an axis: straight.
+  const t = Math.tan(Math.PI / 8);
+  if (ax < ay * t) return v;
+  if (ay < ax * t) return h;
+  return `${v}${h === "right" ? "Right" : "Left"}` as Side;
+}
+
 /** The two projected views of Standard 3 View: below or above the front view, then beside it. */
 export const STANDARD3: Record<Projection, [Side, Side]> = { first: ["below", "right"], third: ["above", "right"] };
 

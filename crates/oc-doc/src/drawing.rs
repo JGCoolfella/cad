@@ -29,10 +29,21 @@ pub const DRW_FORMAT: &str = "opencad-drawing";
 ///
 /// - 1: models, sheets (size, scale, projection type, format), model and projected views
 ///   (H2a).
-pub const DRW_CURRENT_VERSION: u32 = 1;
+/// - 2: dimetric and trimetric model views, views projected diagonally, and `sheetScale` of
+///   projected views, which otherwise follow their parent's scale (H2b; before it no command
+///   gave a view its own scale).
+pub const DRW_CURRENT_VERSION: u32 = 2;
+
+/// 1 → 2: nothing to rewrite, only new values a version 1 drawing does not use.
+fn drw_more_views(_: &mut serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
+    Ok(())
+}
 
 /// The drawing migrations of this build (`check()` keeps it a chain).
-pub static DRW_MIGRATIONS: Migrations<'static> = Migrations { current: DRW_CURRENT_VERSION, steps: &[] };
+pub static DRW_MIGRATIONS: Migrations<'static> = Migrations {
+    current: DRW_CURRENT_VERSION,
+    steps: &[crate::Migration { from: 1, description: "more view orientations and diagonal projections", apply: drw_more_views }],
+};
 
 /// The `format` field: always `"opencad-drawing"`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -104,9 +115,13 @@ pub enum Orientation {
     Left,
     Right,
     Isometric,
+    Dimetric,
+    Trimetric,
 }
 
-/// Where a projected view lies from its parent (and so which way it looks at the model).
+/// Where a projected view lies from its parent (and so which way it looks at the model). A
+/// view projected diagonally is an isometric view seen over that corner; it is not aligned
+/// with its parent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Side {
@@ -114,6 +129,10 @@ pub enum Side {
     Below,
     Left,
     Right,
+    AboveLeft,
+    AboveRight,
+    BelowLeft,
+    BelowRight,
 }
 
 /// What a view is.
@@ -123,7 +142,7 @@ pub enum ViewKind {
     /// A standard orientation of a model (Model View; Standard 3 View's front view).
     Model { model: Id, orientation: Orientation },
     /// Projected from `parent`, on its `side` (Projected View; Standard 3 View's other two),
-    /// aligned with it.
+    /// aligned with it unless diagonal.
     Projected { parent: Id, side: Side },
 }
 
@@ -158,9 +177,13 @@ pub struct View {
     pub kind: ViewKind,
     /// The centre of the view's box on the sheet (mm).
     pub at: Vec2,
-    /// Its own scale (`[1, 2]` is 1:2); absent: the sheet's.
+    /// Its own scale (`[1, 2]` is 1:2); absent: the parent's (a projected view), else the
+    /// sheet's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<[f64; 2]>,
+    /// A projected view that uses the sheet's scale though its parent has its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet_scale: Option<bool>,
     /// Absent: the parent's (a projected view), else the Options default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<ViewStyle>,

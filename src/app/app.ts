@@ -488,6 +488,12 @@ export class App {
       this.exitSketch(true);
       return;
     }
+    if (this.drw) {
+      // Rebuild updates the views whose model changed (H2b).
+      const views = this.drw;
+      void views.refresh(true).then(() => this.drw === views && this.flash("Views are up to date", "info"));
+      return;
+    }
     if (this.pm && "feature" in this.pm) {
       this.schedulePreview();
       return;
@@ -519,8 +525,9 @@ export class App {
       });
     }
     else if (d.drw) {
+      // The engine says which views' models changed; the others stay (H2b).
       d.builtAt = this.documents.clock;
-      void d.drw.compute(true);
+      void d.drw.refresh();
     } else void this.at(d).rebuild();
   }
 

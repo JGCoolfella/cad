@@ -89,9 +89,9 @@ pub enum Job {
     AsmInterference { opts: oc_asm::InterferenceOptions, quality: f64, reply: Sender<Reply> },
     AsmMeasure { picks: Vec<asm::Pick>, quality: f64, reply: Sender<Reply> },
     AsmSave { doc: Box<AssemblyDocument>, path: PathBuf, from: Option<PathBuf>, quality: f64, overrides: asm::Overrides, reply: Sender<Reply> },
-    DrwOpen { path: PathBuf, reply: Sender<Reply> },
-    DrwViews { doc: Box<oc_doc::DrawingDocument>, path: Option<PathBuf>, views: Vec<crate::drawing::ViewReq>, quality: f64, overrides: asm::Overrides, reply: Sender<BytesReply> },
-    DrwSave { doc: Box<oc_doc::DrawingDocument>, path: PathBuf, from: Option<PathBuf>, overrides: asm::Overrides, reply: Sender<Reply> },
+    DrwOpen { path: PathBuf, overrides: asm::Overrides, reply: Sender<Reply> },
+    DrwViews { doc: Box<oc_doc::DrawingDocument>, path: Option<PathBuf>, views: Vec<crate::drawing::ViewReq>, quality: f64, overrides: asm::Overrides, update: bool, reply: Sender<BytesReply> },
+    DrwSave { doc: Box<oc_doc::DrawingDocument>, path: PathBuf, from: Option<PathBuf>, views: Vec<crate::drawing::ViewReq>, overrides: asm::Overrides, reply: Sender<Reply> },
 }
 
 /// The argument that makes this program a geometry host (G3b).
@@ -187,6 +187,8 @@ pub struct Engine {
     asm_state: AsmState,
     /// The other open documents' assemblies, with their files' caches (M1).
     others: HashMap<u32, (AsmState, oc_asm::Cache)>,
+    /// Drawing views as last computed (H2b).
+    views: crate::drawing::cache::ViewCache,
     pub store: Arc<MeshStore>,
     /// The geometry hosts' counts (G3b), reported with every assembly build.
     hosts: Option<Arc<oc_host::HostStats>>,
@@ -210,7 +212,7 @@ impl Engine {
         let mut asm = asm;
         // Every open document pins its results (M1), each of its configurations too.
         asm.regen.pinned_limit = asm.regen.pinned_limit.max(48);
-        Engine { asm, session: 0, asm_state: AsmState::default(), others: HashMap::new(), store, hosts, deferred: false }
+        Engine { asm, session: 0, asm_state: AsmState::default(), others: HashMap::new(), views: Default::default(), store, hosts, deferred: false }
     }
 
     /// Makes `session` the one jobs work on.
@@ -325,14 +327,14 @@ impl Engine {
             Job::AsmSave { doc, path, from, quality, overrides, reply } => {
                 let _ = reply.send(asm::save(&mut self.asm, &mut self.asm_state, &doc, &path, from.as_deref(), quality, &overrides));
             }
-            Job::DrwOpen { path, reply } => {
-                let _ = reply.send(crate::drawing::open(&path));
+            Job::DrwOpen { path, overrides, reply } => {
+                let _ = reply.send(crate::drawing::open(&self.asm, &mut self.views, &path, &overrides));
             }
-            Job::DrwViews { doc, path, views, quality, overrides, reply } => {
-                let _ = reply.send(crate::drawing::views(&mut self.asm, &doc, path.as_deref(), &views, quality, &overrides));
+            Job::DrwViews { doc, path, views, quality, overrides, update, reply } => {
+                let _ = reply.send(crate::drawing::views(&mut self.asm, &mut self.views, &doc, path.as_deref(), &views, quality, &overrides, update));
             }
-            Job::DrwSave { doc, path, from, overrides, reply } => {
-                let _ = reply.send(crate::drawing::save(&doc, &path, from.as_deref(), &overrides));
+            Job::DrwSave { doc, path, from, views, overrides, reply } => {
+                let _ = reply.send(crate::drawing::save(&self.asm, &mut self.views, &doc, &path, from.as_deref(), &views, &overrides));
             }
         }));
         if let Err(p) = r {

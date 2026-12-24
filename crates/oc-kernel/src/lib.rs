@@ -133,7 +133,12 @@ pub trait Kernel {
     /// along `view`, each piece visible or hidden, with what it comes from ([`hlr`]). Items
     /// hide each other (an assembly view). Deterministic: the same items and view give the
     /// same edges in the same order.
-    fn hidden_lines(&self, items: &[HlrItem<'_, Self::Body>], view: &HlrView) -> KResult<Hlr>;
+    fn hidden_lines(&self, items: &[HlrItem<'_, Self::Body>], view: &HlrView) -> KResult<Hlr> {
+        self.hidden_lines_of(items, items.len(), view)
+    }
+    /// [`Kernel::hidden_lines`] returning only the pieces of the first `wanted` items; the
+    /// others only hide them (a large assembly is computed group by group, H2b).
+    fn hidden_lines_of(&self, items: &[HlrItem<'_, Self::Body>], wanted: usize, view: &HlrView) -> KResult<Hlr>;
 
     // ---- data exchange
     /// Read every body in a STEP file, healed and validated, as one (multi-body) result.

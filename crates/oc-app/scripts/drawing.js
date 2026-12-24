@@ -4,15 +4,16 @@
 // browser), `wait` and `settle` come from smoke.rs. Throws when a check fails.
 //
 // 1. Open a copy of corpus/block-hole.ocpart (20 × 10 × 5 with a blind Ø4 hole), File > Make
-//    Drawing from Part: the Sheet Format/Size dialog, OK: Standard 3 View of the part, exact
-//    hidden lines, the sheet drawn on the canvas.
+//    Drawing from Part/Assembly set to insert Standard 3 View (Options > Drawings): the Sheet
+//    Format/Size dialog, OK: exact hidden lines, the sheet drawn on the canvas.
 // 2. The views: front, top below it and left to its right (first angle, ISO), aligned; their
 //    boxes; the hole's hidden lines removed in the default style.
 // 3. Drag the top view sideways (it stays under the front view) and the front view (the
 //    others follow); undo.
 // 4. Sheet Properties: third angle moves the projected views over.
 // 5. Save, reopen: the same views and geometry, the part referred to by a relative path.
-// 6. Delete a view and undo; New Drawing offers the open part in Standard 3 View.
+// 6. Delete a view and undo; New Drawing offers the open part in Model View, and Standard 3
+//    View's PropertyManager inserts it. The rest of the views: drawing-views.js.
 const inv = window.opencadInvoke;
 const fails = [];
 const out = {};
@@ -52,7 +53,9 @@ a.loadDocument(await inv("app_read_text", { path: partPath }), "block-hole.ocpar
 a.filePath = partPath;
 await until(() => !a.rebuilding && !a.needsRebuild);
 await settle();
-check("menus: New Drawing and Make Drawing from Part enabled", (await menuItem("File", "Make Drawing from Part")) === true);
+const makeDrawing = a.opt("drawings.makeDrawing");
+a.setOpt("drawings.makeDrawing", "standard3");
+check("menus: Make Drawing from Part/Assembly enabled", (await menuItem("File", "Make Drawing from Part/Assembly")) === true);
 check("Sheet Format/Size dialog", await until(() => !!el('[data-sheet-dialog="new"]')));
 const sizeShown = el("[data-sheet-size]")?.value;
 el("[data-sheet-ok]").click();
@@ -67,8 +70,8 @@ check("the canvas covers the graphics area", !!el("[data-sheet-view]") && el("[d
 check("the tree: drawing, sheet, format, three views with their part", [...document.querySelectorAll("[data-drw-row]")].map((r) => r.textContent.trim()).join("|") === `${s.name}|Annotations|Sheet1|Sheet Format1|Drawing View1|block-hole|Drawing View2|Drawing View3`, [...document.querySelectorAll("[data-drw-row]")].map((r) => r.textContent.trim()));
 const cbtn = (label) => [...document.querySelectorAll(".cbtn")].find((b) => b.dataset.tip === label);
 check(
-  "View Layout tab: Standard 3 View enabled, Model View greyed",
-  el(".cm-tab.on")?.textContent.trim() === "View Layout" && !!cbtn("Standard 3 View") && !cbtn("Standard 3 View").classList.contains("disabled") && !!cbtn("Model View")?.classList.contains("disabled"),
+  "View Layout tab: Standard 3 View and Model View enabled, Section View greyed",
+  el(".cm-tab.on")?.textContent.trim() === "View Layout" && !!cbtn("Standard 3 View") && !cbtn("Standard 3 View").classList.contains("disabled") && !!cbtn("Model View") && !cbtn("Model View").classList.contains("disabled") && !!cbtn("Section View")?.classList.contains("disabled"),
   { tab: el(".cm-tab.on")?.textContent, buttons: [...document.querySelectorAll(".cbtn")].map((b) => `${b.dataset.tip}${b.classList.contains("disabled") ? " (disabled)" : ""}`) },
 );
 check("title: the drawing's name", a.docName() === s.name);
@@ -173,11 +176,15 @@ check("a part again: no drawing", !a.drw);
 await menuItem("File", "New Drawing");
 await until(() => !!el('[data-sheet-dialog="new"]'));
 el("[data-sheet-ok]").click();
-check("New Drawing: Standard 3 View offers the open part", await until(() => !!el("[data-std3-pm]") && !!el('[data-std3-file="block-hole.ocpart"]')), el("[data-std3-files]")?.textContent);
-el("[data-std3-ok]").click();
+check("New Drawing: Model View offers the open part", await until(() => !!el('[data-model-view-pm="model"]') && !!el('[data-model-file="block-hole.ocpart"]')), el("[data-model-files]")?.textContent);
+el("[data-drw-cancel]").click();
+a.drw.openStandard3([partPath]);
+check("Standard 3 View PM: lists the part", await until(() => !!el("[data-std3-pm]") && !!el('[data-model-file="block-hole.ocpart"]')));
+el("[data-drw-ok]").click();
 check("Standard 3 View PM: OK inserts the three views", await until(() => a.drw && views().length === 3 && !a.drw.pm));
 await computed();
 check("Standard 3 View PM: computed", views().every((v) => geo(v) && !geo(v).error));
+a.setOpt("drawings.makeDrawing", makeDrawing);
 await settle();
 
 if (fails.length) throw new Error("drawing: " + JSON.stringify(fails));

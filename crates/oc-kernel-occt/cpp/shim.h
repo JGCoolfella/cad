@@ -105,8 +105,8 @@ MassOut mass_within(const Body &body, double eps);
 DistOut distance(const Body &a, uint8_t ka, uint32_t ia, const Body &b, uint8_t kb, uint32_t ib);
 CheckOut check(const Tol &tol, const Body &body);
 MeshOut tessellate(const Body &body, double linear, double angular);
-HlrOut hidden_lines(const BodyList &bodies, rust::Slice<const double> placements, rust::Slice<const double> view,
-                    double deflection, double angular);
+HlrOut hidden_lines(const BodyList &bodies, size_t wanted, rust::Slice<const double> placements,
+                    rust::Slice<const double> view, double deflection, double angular);
 void set_threads(uint32_t n);
 
 OpOut read_step(const Tol &tol, rust::Slice<const uint8_t> data);

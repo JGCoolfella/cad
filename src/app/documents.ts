@@ -418,6 +418,12 @@ export class Documents {
     return d.asm ? d.asm.files : d.drw ? modelFiles(d.drw) : [];
   }
 
+  /** The open parts and assemblies that have a file, in tab order: what a command that asks
+   * for a model offers without browsing (a drawing's Model View, the View Palette). */
+  openModels(): string[] {
+    return this.tabs.filter((d) => d.kind !== "drawing" && d.path).map((d) => d.path!.replace(/\\/g, "/"));
+  }
+
   // ------------------------------------------------------------------ tabs
 
   /** The open document of `file`, with a tab or without. */

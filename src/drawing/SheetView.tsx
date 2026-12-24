@@ -7,12 +7,19 @@
  *
  * Mouse: a view is selected by clicking inside its box and moved by dragging it (a
  * projected view only along its alignment); the middle button pans, the wheel zooms about
- * the pointer, as in a model's graphics area. Zoom to Fit (F) shows the whole sheet.
+ * the pointer, as in a model's graphics area. Zoom to Fit (F) shows the whole sheet. While
+ * Model View or Projected View runs, or a view is dragged from the View Palette, the new
+ * view follows the pointer and a click places it.
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { App } from "../app/app";
+import type { Ctx } from "../commands/commands";
+import { ContextMenu, type MI } from "../ui/ContextMenu";
 import { useApp } from "../ui/hooks";
-import { PENS, type Prim } from "./display";
+import type { Id } from "../core/types";
+import { PENS, viewBox, viewPrims, type Prim } from "./display";
+import { ghostOf, place } from "./insert";
+import type { DrawingView } from "./types";
 import type { DrawingSession } from "./session";
 
 const PAPER = "#ffffff";
@@ -20,6 +27,7 @@ const AROUND = "#8c949e";
 const INK = "#000000";
 const HOVER = "#e07b00";
 const SELECTED = "#1f6fd6";
+const GHOST = "#5a7fa8";
 
 export interface SheetCamera {
   cx: number;
@@ -34,8 +42,25 @@ export function fitCamera(s: DrawingSession, w: number, h: number): SheetCamera 
   return { cx: width / 2, cy: height / 2, zoom };
 }
 
-export function SheetView({ app, session }: { app: App; session: DrawingSession }) {
+/** The shortcut menu of a view, or of the sheet. */
+function menuFor(s: DrawingSession, id: Id | null): MI[] {
+  if (!id) return [{ cmd: "drw.modelView" }, { cmd: "drw.standard3View" }, { cmd: "drw.projectedView" }, { sep: true }, { cmd: "drw.addSheet" }, { cmd: "drw.sheetProperties" }, { sep: true }, { cmd: "view.zoomFit" }];
+  return [
+    { header: s.view(id)?.name ?? "Drawing View" },
+    { cmd: "drw.projectedView" },
+    { label: "Tangent Edge", submenu: [{ cmd: "drw.tangentVisible" }, { cmd: "drw.tangentFont" }, { cmd: "drw.tangentRemoved" }] },
+    { label: "Display Style", submenu: [{ cmd: "view.wireframe" }, { cmd: "view.hlv" }, { cmd: "view.hlr" }, { cmd: "view.shadedEdges" }, { cmd: "view.shaded" }] },
+    { label: "Alignment", submenu: [{ cmd: "drw.breakAlignment" }, { cmd: "drw.defaultAlignment" }] },
+    { cmd: "drw.lockPosition" },
+    { cmd: "drw.openModel" },
+    { sep: true },
+    { cmd: "edit.delete" },
+  ];
+}
+
+export function SheetView({ app, session, ctx }: { app: App; session: DrawingSession; ctx: Ctx }) {
   useApp(app);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MI[] } | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const size = useRef({ w: 1, h: 1 });
   const drag = useRef<null | { kind: "pan" | "view"; x: number; y: number; id?: string; moved: boolean; from?: [number, number]; at0?: [number, number] }>(null);
@@ -72,7 +97,8 @@ export function SheetView({ app, session }: { app: App; session: DrawingSession 
     g.fillRect(px, py, pw, ph);
     g.lineCap = "round";
     g.lineJoin = "round";
-    const stroke = (p: Exclude<Prim, { k: "text" }>, color: string) => {
+    const stroke = (p: Prim, color: string) => {
+      if (p.k === "text") return;
       const pen = PENS[p.pen];
       g.strokeStyle = color;
       g.lineWidth = Math.max(1, pen.width * c.zoom);
@@ -102,6 +128,38 @@ export function SheetView({ app, session }: { app: App; session: DrawingSession 
         continue;
       }
       stroke(p, p.view && sel.has(p.view) ? SELECTED : INK);
+    }
+    // Views out of date (automatic update off): hatched, as an out-of-sync view.
+    for (const v of sheet.views) {
+      const b = session.outdated(v) ? session.box(v.id) : null;
+      if (!b) continue;
+      const [x0, y0, x1, y1] = [X(b[0]) - 4, Y(b[3]) - 4, X(b[2]) + 4, Y(b[1]) + 4];
+      g.save();
+      g.beginPath();
+      g.rect(x0, y0, x1 - x0, y1 - y0);
+      g.clip();
+      g.setLineDash([]);
+      g.lineWidth = 1;
+      g.strokeStyle = "rgba(200,120,0,0.55)";
+      g.beginPath();
+      for (let x = x0 - (y1 - y0); x < x1; x += 12) (g.moveTo(x, y1), g.lineTo(x + (y1 - y0), y0));
+      g.stroke();
+      g.restore();
+    }
+    // The view being placed, at the pointer; its box while it is computed.
+    const gh = ghostOf(session);
+    if (gh) {
+      const v = { id: "$new", name: "", type: "model", model: "$new", orientation: "front", at: gh.at, scale: gh.scale } satisfies DrawingView;
+      const b = viewBox(sheet, v, gh.g) ?? [gh.at[0] - 20, gh.at[1] - 15, gh.at[0] + 20, gh.at[1] + 15];
+      if (gh.g) {
+        const out: Prim[] = [];
+        viewPrims(sheet, v, gh.g, gh, out);
+        for (const p of out) stroke(p, GHOST);
+      }
+      g.setLineDash([5, 4]);
+      g.lineWidth = 1;
+      g.strokeStyle = GHOST;
+      g.strokeRect(X(b[0]) - 4, Y(b[3]) - 4, (b[2] - b[0]) * c.zoom + 8, (b[3] - b[1]) * c.zoom + 8);
     }
     // View boundaries: the hovered view's and the selected views', dashed.
     g.setLineDash([5, 4]);
@@ -136,17 +194,46 @@ export function SheetView({ app, session }: { app: App; session: DrawingSession 
     (window as unknown as { opencadSheet?: unknown }).opencadSheet = { draw, toSheet, canvas: canvas.current, fit: () => ((session.camera = null), draw()) };
   });
 
+  // The drawing comes to the front (opened, its tab or the window activated): views whose
+  // model changed meanwhile follow it.
+  useEffect(() => {
+    const check = () => void session.refresh();
+    if (session.geometry.size) check();
+    window.addEventListener("focus", check);
+    session.sheetPoint = (x, y) => {
+      const r = canvas.current?.getBoundingClientRect();
+      return r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom ? toSheet(x - r.left, y - r.top) : null;
+    };
+    return () => {
+      window.removeEventListener("focus", check);
+      session.sheetPoint = null;
+    };
+  }, [session]);
+
+  /** A command is placing views: the pointer drives it, not the selection. */
+  const placing = () => session.pm?.kind === "projected" || (session.pm?.kind === "modelView" && session.pm.step === "view");
+
   const local = (e: { clientX: number; clientY: number }): [number, number] => {
     const r = canvas.current!.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
 
   return (
+   <>
     <canvas
       ref={canvas}
       className="sheet-view"
       data-sheet-view=""
       tabIndex={0}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (session.pm) return;
+        const [x, y] = local(e);
+        const id = session.viewAt(toSheet(x, y));
+        if (!id) session.select([]);
+        else if (!session.selected.includes(id)) session.select([id]);
+        setMenu({ x: e.clientX, y: e.clientY, items: menuFor(session, id) });
+      }}
       onPointerDown={(e) => {
         const [x, y] = local(e);
         try {
@@ -159,6 +246,17 @@ export function SheetView({ app, session }: { app: App; session: DrawingSession 
           return;
         }
         if (e.button !== 0) return;
+        if (placing()) {
+          const pm = session.pm;
+          if (pm?.kind === "projected" && !pm.parent) {
+            pm.parent = session.viewAt(toSheet(x, y));
+            app.changed();
+            return;
+          }
+          session.pointer = toSheet(x, y);
+          place(session);
+          return;
+        }
         const id = session.viewAt(toSheet(x, y));
         if (!id) {
           if (!e.ctrlKey) session.select([]);
@@ -173,6 +271,12 @@ export function SheetView({ app, session }: { app: App; session: DrawingSession 
         const [x, y] = local(e);
         const d = drag.current;
         if (!d) {
+          if (placing()) {
+            session.pointer = toSheet(x, y);
+            session.hover = session.pm?.kind === "projected" && !session.pm.parent ? session.viewAt(session.pointer) : null;
+            draw();
+            return;
+          }
           const id = session.viewAt(toSheet(x, y));
           if (id !== session.hover) {
             session.hover = id;
@@ -197,8 +301,9 @@ export function SheetView({ app, session }: { app: App; session: DrawingSession 
       }}
       onPointerUp={() => (drag.current = null)}
       onPointerLeave={() => {
-        if (session.hover) {
+        if (session.hover || session.pointer) {
           session.hover = null;
+          if (!session.dragging) session.pointer = null;
           draw();
         }
       }}
@@ -212,5 +317,7 @@ export function SheetView({ app, session }: { app: App; session: DrawingSession 
         draw();
       }}
     />
+    {menu && <ContextMenu x={menu.x} y={menu.y} spec={{ toolbar: [], items: menu.items }} ctx={ctx} onClose={() => setMenu(null)} />}
+   </>
   );
 }

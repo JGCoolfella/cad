@@ -524,7 +524,7 @@ The current app becomes the reference the new engine must match.
   Order: H1a → H1b ∥ H1c (disjoint dialogs; both touch `commands.ts` and
   `oc_asm::evaluate` lightly) → H1d.
 - [ ] **H2 Drawings:** exact HLR on the kernel, views, dimensions. Designed 2026-12-24
-  (section 8); split into H2a–H2g, in this order: H2a → H2b → H2c → H2d, H2e and H2g after
+  (section 8); split into H2a–H2g, in this order: H2a → H2b1 → H2c → H2d; H2b2, H2e and H2g after
   H2c (each can run beside H2d), H2f last (H2g added at the H2a review, owner 2026-12-24).
   Design:
   1. **Document.** `.ocdrw` is a zip container like `.ocasm` (`document.json`, format
@@ -570,12 +570,23 @@ The current app becomes the reference the new engine must match.
     pan and zoom, save and open. Checks: `oc-kernel-occt` and `oc-graph` HLR tests, `oc-doc`
     and `oc-engine` drawing tests, vitest `src/drawing/drawing.test.ts`, `native:drawing`
     and `web:drawing` (`crates/oc-app/scripts/drawing.js`).
-  - [ ] **H2b (L) Views.** Model View PM with the View Palette (drag views onto the sheet),
-    Projected View, the Drawing View PM (orientation, scale, display style, tangent edges),
-    hidden lines visible and wireframe in the UI, shaded views from `oc-render` images,
-    assembly drawings, more sheets (tabs, Add Sheet), view caches in `.ocdrw` and out-of-date
-    views updated when a model changes, HLR on hosts and host workers, draft quality if
-    measured necessary. Checks: assembly corpus HLR goldens, a scenario with a changed model.
+  - [ ] **H2b (L) Views.** Split 2026-12-24 (section 8):
+    - [x] **H2b1 Views, sheets, assemblies** — **done 2026-12-24 (section 8).** Model View PM
+      with the View Palette (drag views onto the sheet), Projected View, the Drawing View PM
+      (configuration, orientation, scale, display style, tangent edges), hidden lines visible
+      and wireframe in the UI, assembly drawings, more sheets (tabs, Add Sheet, rename,
+      reorder, delete), view caches in `.ocdrw`, views that follow a changed model, HLR of
+      assemblies in groups on worker threads. Checks: `corpus/drawings/hlr-assemblies.json`,
+      `oc-doc` and `oc-engine` drawing tests, vitest, `native:drawing-views` and
+      `web:drawing-views` (`crates/oc-app/scripts/drawing-views.js`, with a changed part and
+      a changed component).
+    - [ ] **H2b2 (M) Shaded views and faster large assemblies.** Shaded and shaded with edges
+      from `oc-render` images; components that cannot be seen left out of the hidden-line
+      calls (2–11 % of a 10,000-component assembly's pieces are visible); in the browser HLR
+      on the host workers (one thread there now); draft quality only if still needed.
+      Smaller view commands: break / default alignment, Lock View Position, Copy Sheet and
+      dragging views between sheets, Open Part/Assembly from a view (with M1's tabs), Create
+      multiple views. Can run beside H2c–H2e.
   - [ ] **H2c (L) Dimensions and annotations.** References by persistent names through HLR
     sources; Smart Dimension on views (linear, radial, diameter, angular), Model Items, Note,
     Center Mark, Centerline, dangling annotations when the model changes, Document
@@ -6226,3 +6237,67 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
        Recommendation: keep asking, since nothing is then unsaved without being seen.
     3. *When to do M1b (split view).* It is a renderer change and nothing else waits for it.
        Recommendation: after M2 and M3, which matter more in daily use.
+- 2026-12-24 **H2b split; H2b1 done: views, sheets, assembly drawings** (branch
+  `claude/h2b-drawing-views-de2af0`). H2b2 keeps shaded views, faster large assemblies and
+  the smaller view commands (section 6).
+  - Built: Model View, the View Palette, Projected View (aligned, and isometric over a
+    corner), the Drawing View PropertyManager, sheet tabs (add, rename, reorder, delete),
+    drawings of assemblies, view caches in `.ocdrw`, views that follow their model. Details
+    in FEATURE_SPEC (drawing rows) and ARCHITECTURE ("Drawings").
+  - Measured (16 logical processors, 8 workers, other sessions running: up to ±50 %).
+    Hidden lines, `cargo run --release -p oc-asm --example hlr`:
+
+    | Model | front | isometric | top |
+    |---|---|---|---|
+    | corpus assemblies (3 occurrences) | 18–32 ms | 27–39 ms | |
+    | generated, one kernel call: 100 | 127 ms | 194–972 ms | |
+    | one call: 500 | 2.4 s | 3.5 s | |
+    | one call: 1000 | 10.7 s | 17.7 s | |
+    | groups, 1 thread: 500 | 1.0–1.8 s | 1.3–2.9 s | 11–16 s |
+    | groups, 8 threads: 2000 | 0.96 s | 3.0 s | 15.9 s |
+    | groups, 8 threads: all 10,000 | 9.7 s | 17.1 s | 72.2 s |
+
+    One call grows about with the square of the count (2000, isometric: over 60 s), so an
+    assembly is cut into groups of at most 12 occurrences with whatever may hide them, on
+    worker threads. Of the 10,000's pieces 16,337 of 146,187 (front), 34,827 of 366,679
+    (isometric) and 7,811 of 349,280 (top) are visible. Building the model takes 0.3–0.4 s.
+    Reopening the scenario's drawing (four views, two models) with cached views: 60 ms.
+  - Decision: exact hidden lines everywhere, no draft quality yet. Leaving out components
+    that cannot be seen should gain more than `HLRBRep_PolyAlgo` and keeps exact curves
+    (H2b2). Large assemblies are slow in three places until then: the first computation, the
+    View Palette (nine views, one after another), and the browser (one thread).
+  - Groups equal the single call exactly on the corpus and on 60 separate parts in four
+    views. On the generated assembly the isometric view differs by one 1.6 mm piece of about
+    4,000, probably where its blocks pass through each other (not confirmed).
+  - Format: `.ocdrw` document version 2 (more orientations and sides, `sheetScale`).
+    Version 1 drawings open unchanged, except that a projected view without a scale of its
+    own now takes its parent's instead of the sheet's; 0.11.0 could not set view scales, so
+    no saved drawing looks different. 0.11.0 cannot open version 2.
+  - Deviations: no Create multiple views, Import Annotations, breaking alignment, locking a
+    view, copying sheets, or opening the model from a view (greyed); shaded styles are drawn
+    as hidden lines removed; the *Trimetric direction is the model window's own.
+  - Checks (GUI and browser checks one at a time): Rust 357 passed, 0 failed, 18 ignored
+    (`oc-engine` again after its last fix); clippy clean; typecheck; vitest 203/203;
+    `npm run build`, `npm run build:web`; `test:wasm` 288 passed, 0 failed, 19 ignored;
+    `test:web-engine` ok. Desktop app: `--smoke` 7 faces, `drawing.js`,
+    `drawing-views.js`, `assembly.js` ok. Edge: `web:smoke` (no failures), `web:files`,
+    `web:drawing`, `web:drawing-views`, `web:assembly`, `web:corpus` ok. Firefox (three.js
+    fallback): both drawing scenarios ok.
+  - Found by the checks and fixed: a damaged cache entry overflowed a size on 32 bits (the
+    browser's engine) instead of being refused; with automatic update off, a view still
+    followed its model once the View Palette had read the changed part.
+  - Merging with M1 (`claude/m1-document-tabs-06bb53`) conflicts in eight files, one or two
+    places each. The hand-over note `h2b-drawing-views.md` says how to resolve them. The merge
+    itself is not done or tested.
+  - **Owner questions** (each with a recommendation):
+    1. **Make Drawing from Part/Assembly opens the View Palette**, with an option to insert
+       Standard 3 View as in 0.11.0 (🔍). Recommendation: keep the palette as the default.
+    2. **New Drawing starts Model View** (H2a decision 5), with its box to turn that off.
+       Recommendation: keep.
+    3. **Views update when the window comes to the front**, not only on opening and Rebuild.
+       It only checks files unless one changed. Recommendation: keep.
+    4. **Cached views are trusted only by the engine build that wrote them**, as an
+       assembly's meshes are, so the first opening after an update computes them again.
+       Recommendation: keep; an old result is never shown as current.
+    5. **H2c before H2b2.** Dimensions make drawings usable; shaded views and very large
+       assemblies can follow or run beside them. Recommendation: H2c next.

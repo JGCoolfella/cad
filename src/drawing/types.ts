@@ -6,7 +6,7 @@
  * placed by the centre of its box (`at`); its geometry is computed by the engine
  * (`drw_views`, hidden-line removal) and never stored in the document.
  */
-import type { Id, UnitSystem } from "../core/types";
+import type { Id, UnitSystem, Vec3 } from "../core/types";
 import type { Component } from "../assembly/types";
 
 export type Projection = "first" | "third";
@@ -18,8 +18,9 @@ export interface SheetSize {
   height: number;
 }
 
-export type Orientation = "front" | "back" | "top" | "bottom" | "left" | "right" | "isometric";
-export type Side = "above" | "below" | "left" | "right";
+export type Orientation = "front" | "back" | "top" | "bottom" | "left" | "right" | "isometric" | "dimetric" | "trimetric";
+/** Where a projected view lies from its parent; a diagonal one is an isometric view (H2b). */
+export type Side = "above" | "below" | "left" | "right" | "aboveLeft" | "aboveRight" | "belowLeft" | "belowRight";
 export type ViewStyle = "wireframe" | "hiddenLinesVisible" | "hiddenLinesRemoved" | "shadedWithEdges" | "shaded";
 export type TangentEdges = "visible" | "withFont" | "removed";
 
@@ -29,8 +30,10 @@ interface ViewBase {
   name: string;
   /** The centre of the view's box on the sheet (mm). */
   at: [number, number];
-  /** Its own scale (`[1, 2]` is 1:2); absent: the sheet's. */
+  /** Its own scale (`[1, 2]` is 1:2); absent: the parent's (a projected view), else the sheet's. */
   scale?: [number, number];
+  /** A projected view that uses the sheet's scale though its parent has its own. */
+  sheetScale?: true;
   /** Absent: the parent's (a projected view), else Options > Drawings > Display Style. */
   style?: ViewStyle;
   tangent?: TangentEdges;
@@ -54,7 +57,7 @@ export interface Sheet {
 
 export interface DrawingDocument {
   format: "opencad-drawing";
-  version: 1;
+  version: 2;
   name: string;
   units: UnitSystem;
   /** The documents shown, as an assembly's components (found by the assembly's path search). */
@@ -68,6 +71,10 @@ export interface DrawingDocument {
  * millimetres on the view's plane. */
 export interface ViewGeometry {
   id: Id;
+  /** Names the result: the model as built and the direction (sent back as `have`). */
+  key?: string;
+  /** The result sent as `have` still holds; nothing else is given. */
+  same?: true;
   /** The model is missing or has no body. */
   error?: string;
   n: number;
@@ -86,9 +93,28 @@ export interface ViewGeometry {
   pts?: Float64Array;
 }
 
+/** What a views request tells of a model. */
+export interface ModelInfo {
+  path: string | null;
+  warning: string | null;
+  errors: { id: string | null; message: string }[];
+  /** Names the model as built. */
+  key?: string;
+  /** A file under it changed since its views were computed (automatic update is off). */
+  outdated?: boolean;
+  /** The configurations of its document. */
+  configs?: string[];
+  /** Its box: [min, max] (mm). */
+  box?: [Vec3, Vec3];
+  /** An assembly: the instance path of each component a piece's `item` counts. */
+  items?: string[] | null;
+}
+
 export interface ViewsReply {
   views: ViewGeometry[];
-  models: Record<string, { path: string | null; warning: string | null; errors: { id: string; message: string }[] }>;
+  models: Record<string, ModelInfo>;
+  /** Views the engine computed (the others were known). */
+  computed?: number;
   timeMs: number;
 }
 

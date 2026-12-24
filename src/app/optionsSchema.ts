@@ -86,6 +86,8 @@ export const SYSTEM_PAGES: Page[] = [
       chk("drawings.dupNotes", "Eliminate duplicate model notes on insert", true),
       chk("drawings.markDims", "Mark all part/assembly dimension for import into drawings by default", true),
       chk("drawings.autoScale", "Automatically scale new drawing views", true),
+      // 🔍 SOLIDWORKS opens the View Palette.
+      { t: "radio", key: "drawings.makeDrawing", label: "Make Drawing from Part/Assembly", options: [["palette", "Opens the View Palette"], ["standard3", "Inserts Standard 3 View"]], def: "palette" },
       chk("drawings.revSymbol", "Enable symbol when adding new revision", true),
       chk("drawings.selectHidden", "Select hidden entities", false),
       chk("drawings.noInference", "Disable note/dimension inference", false),

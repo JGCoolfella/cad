@@ -1,35 +1,35 @@
 /**
  * The drawing's PropertyManager and dialogs (OVERHAUL_PLAN H2a):
  *
- * - Standard 3 View: Part/Assembly to Insert, the open documents (the part the drawing was
+ * - Standard 3 View: Part/Assembly to Insert, the open documents (the one the drawing was
  *   started from) and Browse…; OK inserts the front view and its two projected views.
- * - Sheet Format/Size (a new drawing) and Sheet Properties (the active sheet): a standard
+ *   (Model View, Projected View and Drawing View: `ViewPM.tsx`.)
+ * - Sheet Format/Size (a new drawing or sheet) and Sheet Properties (the active sheet): a standard
  *   sheet size or a custom one, whether the sheet format (border and title block) is shown;
  *   Sheet Properties also has the sheet's name, scale and type of projection.
  */
 import { useState } from "react";
 import type { App } from "../app/app";
 import { Group } from "../ui/pmWidgets";
-import { Icon } from "../ui/icons";
 import { Dialog } from "../ui/Dialogs";
-import { invoke } from "../native/tauri";
 import { SCALES, SHEET_SIZES, defaultSheet, projectionOf, scaleLabel } from "./sheets";
 import { DrawingSession, newDrawing } from "./session";
 import type { Projection, SheetSize } from "./types";
-
-const fileName = (p: string) => p.replace(/\\/g, "/").split("/").pop()!;
+import { Head, ModelFiles } from "./ViewPM";
+import { showInPalette } from "./ViewPalette";
 
 /** What the Sheet Format/Size dialog is for. */
 export interface SheetDialogState {
-  mode: "new" | "props";
-  /** A new drawing: insert Standard 3 View of this part at once (Make Drawing from Part). */
-  standard3?: string;
-  /** A new drawing: the part offered in Standard 3 View's open documents. */
+  mode: "new" | "props" | "add";
+  /** A new drawing of this part or assembly (Make Drawing from Part/Assembly). */
+  make?: string;
+  /** A new drawing: the document offered in Model View's open documents. */
   offer?: string;
 }
 
 export function Standard3ViewPM({ app, session }: { app: App; session: DrawingSession }) {
-  const pm = session.pm!;
+  const pm = session.pm;
+  if (pm?.kind !== "standard3") return null;
   const set = (f: () => void) => (f(), app.changed());
   const ok = async () => {
     if (!pm.chosen || pm.busy) return;
@@ -39,54 +39,14 @@ export function Standard3ViewPM({ app, session }: { app: App; session: DrawingSe
     if (done) session.pm = null;
     app.changed();
   };
-  const browse = async () => {
-    try {
-      const path = await invoke<string | null>("app_pick_file", { save: false, kinds: ["part"], name: null });
-      if (!path) return;
-      set(() => {
-        if (!pm.files.includes(path)) pm.files.push(path);
-        pm.chosen = path;
-      });
-    } catch (e) {
-      app.flash(String((e as Error).message ?? e), "error");
-    }
-  };
   return (
     <div className="pm" data-std3-pm="">
-      <div className="pm-head">
-        <Icon name="standard3View" size={18} />
-        <span className="pm-title">Standard 3 View</span>
-      </div>
-      <div className="pm-buttons">
-        <button title="OK" data-std3-ok="" disabled={!pm.chosen || pm.busy} onClick={() => void ok()}>
-          <Icon name="check" size={18} />
-        </button>
-        <button title="Cancel (Esc)" onClick={() => set(() => (session.pm = null))}>
-          <Icon name="cancel" size={18} />
-        </button>
-      </div>
+      <Head icon="standard3View" title="Standard 3 View" ok={pm.chosen && !pm.busy ? () => void ok() : undefined} cancel={() => session.closePM()} />
       <Group title="Message">
-        <div className="pm-message">Select a part to make its front view and the two views projected from it, or Browse for one.</div>
+        <div className="pm-message">Select a part or assembly to make its front view and the two views projected from it, or Browse for one.</div>
       </Group>
       <Group title="Part/Assembly to Insert">
-        <div className="pm-label">Open documents:</div>
-        <div className="pm-field" data-std3-files="">
-          {pm.files.length ? (
-            pm.files.map((f) => (
-              <div key={f} className={`pm-item ${pm.chosen === f ? "sel" : ""}`} title={f} data-std3-file={fileName(f)} onClick={() => set(() => (pm.chosen = f))} onDoubleClick={() => {
-                  pm.chosen = f;
-                  void ok();
-                }}>
-                <Icon name="part" size={14} /> {fileName(f)}
-              </div>
-            ))
-          ) : (
-            <div className="muted">No open part.</div>
-          )}
-        </div>
-        <button className="btn" data-std3-browse="" onClick={() => void browse()}>
-          Browse...
-        </button>
+        <ModelFiles app={app} files={pm.files} chosen={pm.chosen} choose={(f) => set(() => (pm.chosen = f))} open={() => void ok()} />
         {pm.busy && <div className="muted">Computing views…</div>}
       </Group>
     </div>
@@ -102,7 +62,7 @@ function listed(standard: string, onlyStandard: boolean): SheetSize[] {
 
 export function SheetFormatDialog({ app, state, onClose }: { app: App; state: SheetDialogState; onClose: () => void }) {
   const standard = String(app.drw?.doc.props?.["drafting.standard"] ?? app.docProp("drafting.standard") ?? "ISO");
-  const current = state.mode === "props" ? app.drw?.sheet() : undefined;
+  const current = state.mode !== "new" ? app.drw?.sheet() : undefined;
   const d = defaultSheet(standard);
   const start = current?.size ?? d.size;
   const [onlyStandard, setOnlyStandard] = useState(true);
@@ -113,7 +73,7 @@ export function SheetFormatDialog({ app, state, onClose }: { app: App; state: Sh
   const [width, setWidth] = useState(start.width);
   const [height, setHeight] = useState(start.height);
   const [showFormat, setShowFormat] = useState(current ? !!current.format : true);
-  const [name, setName] = useState(current?.name ?? "Sheet1");
+  const [name, setName] = useState(state.mode === "add" ? app.drw!.nextSheetName() : (current?.name ?? "Sheet1"));
   const [scale, setScale] = useState<[number, number]>(current?.scale ?? [1, 1]);
   const [projection, setProjection] = useState<Projection>(current?.projection ?? projectionOf(standard));
   const chosen = (): SheetSize => (custom ? { name: "Custom", width, height } : SHEET_SIZES.find((s) => s.name === size) ?? d.size);
@@ -127,15 +87,21 @@ export function SheetFormatDialog({ app, state, onClose }: { app: App; state: Sh
       s.setSheet({ name: name.trim() || s.sheet().name, size: sz, scale, projection, format: format ?? undefined });
       return;
     }
+    if (state.mode === "add") {
+      app.drw!.addSheet({ name: name.trim() || app.drw!.nextSheetName(), size: sz, scale, projection, format: format ?? undefined });
+      return;
+    }
     const doc = newDrawing(app.nextDocumentNumber("drawing"), standard, sz, format);
     const s = new DrawingSession(app, doc, null);
     app.openDrawing(s, { tab: true });
-    // Make Drawing from Part inserts its views at once; New Drawing starts Standard 3 View
-    // (🔍 SOLIDWORKS starts Model View, H2b).
-    if (state.standard3) void s.standard3View(state.standard3);
-    else s.openStandard3(state.offer ? [state.offer] : []);
+    // Make Drawing fills the View Palette (or inserts Standard 3 View, by the option); New
+    // Drawing starts Model View unless its PropertyManager was told not to.
+    if (state.make) {
+      if (app.opt("drawings.makeDrawing") === "standard3") void s.standard3View(state.make);
+      else showInPalette(s, state.make);
+    } else if (app.opt("drawings.startModelView") !== false) s.openModelView(s.offered(state.offer ? [state.offer] : []));
   };
-  const title = state.mode === "props" ? "Sheet Properties" : "Sheet Format/Size";
+  const title = state.mode === "new" ? "Sheet Format/Size" : "Sheet Properties";
   return (
     <Dialog
       title={title}
@@ -152,7 +118,7 @@ export function SheetFormatDialog({ app, state, onClose }: { app: App; state: Sh
       }
     >
       <div className="sheet-dialog" data-sheet-dialog={state.mode}>
-        {state.mode === "props" && (
+        {state.mode !== "new" && (
           <div className="sheet-props">
             <label>
               Name: <input data-sheet-name="" value={name} onChange={(e) => setName(e.target.value)} />

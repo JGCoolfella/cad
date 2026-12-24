@@ -179,6 +179,25 @@ try {
   await click(drwTab);
   await idle();
   check("undo: reaches the drawing", JSON.stringify([...D.geometry.values()].map((g) => g.bounds)) === drwBox);
+  // The drawing knows the other open documents (H2b): Model View offers them, and a view's
+  // shortcut menu shows its model's tab.
+  D.openModelView();
+  await wait(60);
+  const offered = all("[data-model-file]").map((x) => x.dataset.modelFile).join();
+  check("Model View: the drawing's part, then the open assembly", offered === "plate.ocpart,pins.ocasm", offered);
+  D.closePM();
+  const v1 = D.sheet().views[0];
+  D.select([v1.id]);
+  await wait(60);
+  const sheet = el("[data-sheet-view]");
+  const area = sheet.getBoundingClientRect();
+  const { width, height } = D.sheet().size;
+  const cam = D.camera ?? { cx: width / 2, cy: height / 2, zoom: Math.min(area.width / (width * 1.08), area.height / (height * 1.08)) };
+  mouse(sheet, "contextmenu", { clientX: area.left + area.width / 2 + (v1.at[0] - cam.cx) * cam.zoom, clientY: area.top + area.height / 2 - (v1.at[1] - cam.cy) * cam.zoom });
+  await wait(80);
+  const openModel = all(".ctx .mi").find((m) => m.textContent.trim() === "Open Part/Assembly");
+  if (openModel) mouse(openModel, "click");
+  check("Open Part/Assembly: the tab of the view's part", !!openModel && (await until(() => front() === "plate")) && docs.tabs.length === 3, labels());
 
   // ---------------------------------------------------------------- 3. from the assembly
   await click("pins");

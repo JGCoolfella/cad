@@ -200,7 +200,7 @@ pub mod bridge {
         /// Exact hidden-line removal of the bodies, each at its placement (12 numbers, a 3×4
         /// matrix by rows), viewed along `view` = origin, direction towards the viewer, x
         /// direction (9 numbers).
-        fn hidden_lines(bodies: &BodyList, placements: &[f64], view: &[f64], deflection: f64, angular: f64) -> Result<HlrOut>;
+        fn hidden_lines(bodies: &BodyList, wanted: usize, placements: &[f64], view: &[f64], deflection: f64, angular: f64) -> Result<HlrOut>;
         /// Size of OCCT's default thread pool (0 = one per logical processor).
         fn set_threads(n: u32) -> Result<()>;
 

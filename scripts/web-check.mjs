@@ -24,6 +24,7 @@
 //   node scripts/web-check.mjs drawing                          drawing.js
 //                                         npm run web:drawing
 //   node scripts/web-check.mjs tabs       npm run web:tabs      tabs.js: document tabs
+//   node scripts/web-check.mjs drawing-views                    drawing-views.js
 //   node scripts/web-check.mjs lod        npm run web:lod       lod.js
 //   node scripts/web-check.mjs scale      npm run web:scale     scale.js: the generated
 //                                                               10 000-component assembly (made
@@ -320,6 +321,7 @@ const SCENARIOS = {
   massprops: { file: script("massprops.js"), seed: assemblyFiles },
   drawing: { file: script("drawing.js"), seed: () => ["corpus/block-hole.ocpart"] },
   tabs: { file: script("tabs.js"), seed: assemblyFiles },
+  "drawing-views": { file: script("drawing-views.js"), seed: () => ["corpus/block-hole.ocpart", ...assemblyFiles()] },
   lod: { file: script("lod.js"), seed: assemblyFiles },
   scale: { file: script("scale.js"), seed: scaleFiles },
   files: {

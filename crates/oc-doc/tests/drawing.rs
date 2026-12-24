@@ -20,9 +20,25 @@ fn a_drawing_round_trips_losslessly() {
     assert_eq!(s.views[2].style, Some(ViewStyle::HiddenLinesVisible));
     // Every view shows the part, the projected ones through their parent.
     assert!(s.views.iter().all(|v| d.model_of(v).is_some_and(|m| m.id == *"m1")));
+    // Saved as the current version, otherwise as it was.
     let saved = save_drawing(d).unwrap();
-    assert_eq!(canonicalize_json(&saved).unwrap(), canonicalize_json(&text).unwrap());
+    let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    v["version"] = DRW_CURRENT_VERSION.into();
+    assert_eq!(canonicalize_json(&saved).unwrap(), canonicalize_json(&v.to_string()).unwrap());
     assert_eq!(load_drawing(&saved).unwrap().doc, *d);
+}
+
+/// Version 2 (H2b): the new orientations and sides, in the fixture both languages read.
+#[test]
+fn version_2_has_pictorial_and_diagonal_views() {
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/drawing-v2.ocdrw.json")).unwrap();
+    let loaded = load_drawing(&text).unwrap();
+    let d = &loaded.doc;
+    assert_eq!((loaded.source_version, d.sheets.len()), (2, 2));
+    assert!(d.validate().is_empty(), "{:?}", d.validate());
+    assert!(matches!(d.view("v2").unwrap().kind, ViewKind::Projected { side: Side::AboveRight, .. }));
+    assert!(matches!(d.view("v3").unwrap().kind, ViewKind::Model { orientation: Orientation::Trimetric, .. }));
+    assert_eq!(canonicalize_json(&save_drawing(d).unwrap()).unwrap(), canonicalize_json(&text).unwrap());
 }
 
 #[test]
@@ -31,7 +47,7 @@ fn only_drawings_load_as_drawings() {
     assert!(matches!(load_drawing(&asm), Err(LoadError::NotADrawing(_))));
     assert!(matches!(load_assembly(&fixture()), Err(LoadError::NotAnAssembly(_))));
     let mut v: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
-    v["version"] = 2.into();
+    v["version"] = 3.into();
     assert!(matches!(load_drawing(&v.to_string()), Err(LoadError::Migration(_))), "a newer drawing is refused");
     // A field this schema does not know is not dropped silently.
     let mut v: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
