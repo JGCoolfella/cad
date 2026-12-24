@@ -115,7 +115,6 @@ export function Shell({ app }: { app: App }) {
     if (old && old !== path.replace(/\\/g, "/")) app.documents.discard(old);
     d.filePath = path;
     app.documents.saved(path, text);
-    d.modified = false;
     me.flash(`Saved ${d.name}`);
     app.changed();
     return true;

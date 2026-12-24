@@ -253,8 +253,12 @@ export function partText(doc: PartDocument): string {
 /** The names `App` forwards to its document. */
 export const DOCUMENT_FIELDS = [...Object.keys(new DocumentFields(newPartDocument(1))), "dirty"] as (keyof DocumentFields | "dirty")[];
 
-/** One file, however it is written (the desktop's file system ignores case). */
-export const fileKey = (path: string) => path.replace(/\\/g, "/").toLowerCase();
+/** One file, however it is written: Windows (a drive or a share) ignores case, the browser's
+ * workspace does not. */
+export const fileKey = (path: string) => {
+  const f = path.replace(/\\/g, "/");
+  return /^([a-z]:|\/\/)/i.test(f) ? f.toLowerCase() : f;
+};
 
 /** What {@link Documents} needs of the app. */
 export interface DocumentsHost {
@@ -345,12 +349,13 @@ export class Documents {
     if (d && d !== by) d.take(text);
   }
 
-  /** `file` was saved as `text`: the disk is current. */
+  /** `file` was saved as `text`: the disk is current. An open document of it changed while it
+   * was written stays modified. */
   saved(file: string, text: string | null = this.textOf(file) ?? null) {
     delete this.memory[this.nameOf(file)];
     if (text !== null) this.touch(file, text);
     const d = this.find(file);
-    if (d) d.modified = false;
+    if (d) d.modified = text !== null && d.text() !== text;
   }
 
   /** The unsaved changes of `file` are given up: everyone reads the disk again. */

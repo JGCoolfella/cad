@@ -33,6 +33,28 @@ const edit = (d: DocumentState, name: string) => {
   d.modified = true;
 };
 
+describe("Documents: files", () => {
+  it("tells names apart by case where the file system does (the browser's workspace), not on Windows", () => {
+    const { docs } = open(part("C:/Work/Pin.ocpart", true));
+    expect(docs.find("c:\\work\\pin.ocpart")).toBe(docs.front);
+    const web = open(part("/work/Pin.ocpart", true)).docs;
+    expect(web.find("/work/Pin.ocpart")).toBe(web.front);
+    expect(web.find("/work/pin.ocpart")).toBeUndefined();
+  });
+
+  it("an edit made while the file was being written is still unsaved", () => {
+    const d = part("C:/a.ocpart", true);
+    const { docs } = open(d);
+    edit(d, "one");
+    const text = d.text();
+    edit(d, "two");
+    docs.saved("C:/a.ocpart", text);
+    expect(d.modified).toBe(true);
+    docs.saved("C:/a.ocpart", d.text());
+    expect(d.modified).toBe(false);
+  });
+});
+
 describe("Documents: tabs", () => {
   it("replaces the untouched new part, and opens the next ones in tabs of their own", () => {
     const { docs, log } = open();
