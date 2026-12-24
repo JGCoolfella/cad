@@ -205,7 +205,8 @@ export class AssemblySession {
   private dragChain: Promise<void> = Promise.resolve();
 
   constructor(
-    readonly app: App,
+    /** The app, fixed to this document once it is opened (`App.at`, M1). */
+    public app: App,
     doc: AssemblyDocument,
     path: string | null,
   ) {

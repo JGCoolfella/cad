@@ -92,7 +92,8 @@ export class DrawingSession {
   private again = false;
 
   constructor(
-    readonly app: App,
+    /** The app, fixed to this document once it is opened (`App.at`, M1). */
+    public app: App,
     doc: DrawingDocument,
     path: string | null,
   ) {

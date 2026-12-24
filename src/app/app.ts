@@ -5,9 +5,7 @@
  */
 import type { AssemblySession } from "../assembly/session";
 import { openDrawing as readDrawing, type DrawingSession } from "../drawing/session";
-import type { SheetDialogState } from "../drawing/DrawingPM";
-import type { ContextEntry } from "../assembly/context";
-import type { AsmMeasureReply, AssemblyDocument } from "../assembly/types";
+import type { AssemblyDocument } from "../assembly/types";
 import type {
   RibFeature,
   DraftFeature,
@@ -36,7 +34,6 @@ import type {
   SketchData,
   SketchFeature,
 } from "../core/types";
-import { DOC_VERSION } from "../core/types";
 import { migrateDocument } from "../core/migrate";
 import { STD_FRAMES } from "../core/math";
 import { deepClone, uid } from "../core/ids";
@@ -47,9 +44,10 @@ import { circumcenter, emptySketch, isEmptySketch, pruneVirtualPoints } from "..
 import { pruneUnusedRefs } from "../sketch/refs";
 import { newSketchSystem, solveSketch, type Analysis } from "../sketch/solver";
 import { loadOptions, saveOptions, type SystemOptions } from "./settings";
-import { OP_TOOLS, type SketchEditor } from "../sketch/editor";
+import { OP_TOOLS } from "../sketch/editor";
 import { DOC_DEFAULTS, SYSTEM_PAGES, collectDefaults } from "./optionsSchema";
-import { History, TextHistory } from "./history";
+import { DOCUMENT_FIELDS, DocumentState, newPartDocument, type DocumentFields } from "./documents";
+import { TextHistory } from "./history";
 import { sketchesOf } from "../core/features";
 import { featureParams, setFeatureParam } from "../core/featureParams";
 import { applyEquations } from "../core/equations";
@@ -169,54 +167,21 @@ function makeKernel(): KernelApi {
   return tsKernel();
 }
 
+/** The active document's state, under the names the UI, the viewport and the sessions use
+ * (accessors made below the class: OVERHAUL_PLAN M1). */
+export interface App extends DocumentFields {}
+
 export class App {
-  doc: PartDocument;
+  /** The document those fields are of: the active one, or a given one on `at(document)`. */
+  tab: DocumentState = new DocumentState(newPartDocument(1));
   options: SystemOptions = loadOptions();
   /** The native engine (the desktop app, or the browser's engine worker), or the Electron app's OCCT WebAssembly worker. */
   kernel: KernelApi = makeKernel();
   kernelReady = false;
-  result: RebuildResult | null = null;
-  previewResult: RebuildResult | null = null;
-  /** A rebuild is on its way (any of several started one after another). */
-  rebuilding = false;
-  private rebuildsInFlight = 0;
-  dirty = false;
-  fileHandle: FileSystemFileHandle | null = null;
-  /** A part opened through the native file dialog: its path (Save writes there). */
-  filePath: string | null = null;
-  /** The open assembly (native app only, OVERHAUL_PLAN G1a); the part is unused meanwhile. */
-  asm: AssemblySession | null = null;
-  /** Assemblies a component was opened from (Open Part / Open Assembly, G1b), innermost
-   * last: Return to Assembly goes back to the last one. `file` is the component opened. */
-  asmStack: { session: AssemblySession; dirty: boolean; file: string; context?: ContextEntry }[] = [];
-  /** The open drawing (OVERHAUL_PLAN H2a; the native engine); the part is unused meanwhile. */
-  drw: DrawingSession | null = null;
-  /** The Sheet Format/Size dialog (a new drawing) or Sheet Properties. */
-  sheetDialog: SheetDialogState | null = null;
 
-  selection: SelItem[] = [];
-  hover: SelItem | null = null;
-  sketch: SketchSession | null = null;
-  /** Active sketch tool id (line, circle, ...) or null for the select tool. */
-  tool: string | null = null;
-  pm: PMState | null = null;
   message: Message | null = null;
-  /** Inline "Modify" dimension editor. */
-  modify: { dimId: Id; x: number; y: number; isNew: boolean; target?: ModifyTarget } | null = null;
   /** The Modify box's configurations option (G1e): a value typed applies to this configuration or all of them. */
   modifyScope: Scope = "this";
-  /** Left pane tab: the FeatureManager or the ConfigurationManager (G1e). */
-  leftTab: "tree" | "config" = "tree";
-  /** Add Configuration / Configuration Properties / Add Display State dialog (G1e). */
-  configDialog: { mode: "add" | "props" | "addDisplay" | "displayProps"; id?: Id } | null = null;
-  /** Features whose dimensions are shown in the graphics area (double-click a feature). */
-  shownDims: Id[] = [];
-  /** A part dimension changed and the model has not been rebuilt yet (traffic light). */
-  needsRebuild = false;
-  dirtyFeatures = new Set<Id>();
-  cursorSketch: [number, number] | null = null;
-  /** Interactive sketch editor (owned by the viewport while a sketch is open). */
-  editor: SketchEditor | null = null;
   /** Options chosen in sketch tool PropertyManagers; they persist while the app is open. */
   toolOpts = {
     lineOrientation: "asSketched" as "asSketched" | "horizontal" | "vertical" | "angle",
@@ -263,13 +228,9 @@ export class App {
   };
   /** Most recently run commands, newest first (context menu > Recent Commands). */
   recentCommands: string[] = [];
-  /** Sketch tool picked before a sketch plane was chosen. */
-  pendingTool: string | null = null;
   /** For Enter = repeat last command. */
   lastCommand: string | null = null;
 
-  /** Part-level undo history (sketch edits have their own while a sketch is open). */
-  history = new History();
   private listeners = new Set<Listener>();
   private version = 0;
   /** Viewport hooks (set by the viewport). */
@@ -287,7 +248,6 @@ export class App {
   } = {};
 
   constructor() {
-    this.doc = App.newDocument(1);
     this.kernel.init().then(() => {
       this.kernelReady = true;
       this.rebuild();
@@ -295,8 +255,35 @@ export class App {
   }
 
   static newDocument(n: number): PartDocument {
-    return { format: "opencad-part", version: DOC_VERSION, name: `Part${n}`, units: "MMGS", features: [], rollback: null };
+    return newPartDocument(n);
   }
+
+  /**
+   * This app with `document` as its document, whichever is active: work that ends after an
+   * `await` runs on it, and the document's assembly or drawing session holds it, so its
+   * results land in the document that asked for them. Everything else is the app's.
+   */
+  at(document: DocumentState): App {
+    const known = this.views.get(document);
+    if (known) return known;
+    const view = new Proxy(this.root, {
+      get: (app, key, self) => (key === "tab" ? document : Reflect.get(app, key, self)),
+      set: (app, key, value) => {
+        if (key === "tab") return false;
+        if (FORWARDED.has(key)) return Reflect.set(document, key, value);
+        return Reflect.set(app, key, value);
+      },
+    });
+    this.views.set(document, view);
+    return view;
+  }
+  private readonly views = new WeakMap<DocumentState, App>();
+  /** This app fixed to the document it has now (asynchronous methods start with it). */
+  get here(): App {
+    return this.at(this.tab);
+  }
+  /** The app itself (`this` may be a view of it, `at`). */
+  private readonly root: App = this;
 
   // ------------------------------------------------------------ subscription
   subscribe = (l: Listener) => {
@@ -441,8 +428,9 @@ export class App {
     }
     if (force) this.kernel.clearCache();
     const t0 = performance.now();
+    const me = this.here;
     this.rebuild().then(() => {
-      if (!this.result?.statuses.some((s) => s.error)) this.flash(`Rebuild completed (${((performance.now() - t0) / 1000).toFixed(2)} s)`, "info");
+      if (!me.result?.statuses.some((s) => s.error)) me.flash(`Rebuild completed (${((performance.now() - t0) / 1000).toFixed(2)} s)`, "info");
     });
   }
 
@@ -457,7 +445,11 @@ export class App {
     return feats;
   }
 
-  async rebuild() {
+  rebuild(): Promise<void> {
+    return this.here.rebuildDocument();
+  }
+
+  private async rebuildDocument() {
     if (!this.kernelReady) return;
     this.needsRebuild = false;
     this.dirtyFeatures.clear();
@@ -551,32 +543,34 @@ export class App {
     }
   }
 
-  private previewTimer = 0;
   /** Debounced preview rebuild for the open PropertyManager. */
   schedulePreview() {
     clearTimeout(this.previewTimer);
-    this.previewTimer = window.setTimeout(async () => {
-      const pm = this.pm;
-      if (!pm || !("feature" in pm)) {
-        this.previewResult = null;
-        this.changed();
-        return;
-      }
-      let feats = this.activeFeatures();
-      if (pm.editing) {
-        // Replace the edited feature and roll back to it.
-        const i = feats.findIndex((f) => f.id === pm.feature.id);
-        feats = feats.slice(0, i);
-      }
-      try {
-        this.previewResult = await this.kernel.rebuild(feats, pm.feature);
-        const st = this.previewResult.statuses.find((s) => s.id === pm.feature.id);
-        this.message = st?.error ? { text: st.error, kind: "error" } : null;
-      } catch (e) {
-        this.message = { text: (e as Error).message, kind: "error" };
-      }
+    const me = this.here;
+    this.previewTimer = window.setTimeout(() => void me.previewDocument(), 60);
+  }
+
+  private async previewDocument() {
+    const pm = this.pm;
+    if (!pm || !("feature" in pm)) {
+      this.previewResult = null;
       this.changed();
-    }, 60);
+      return;
+    }
+    let feats = this.activeFeatures();
+    if (pm.editing) {
+      // Replace the edited feature and roll back to it.
+      const i = feats.findIndex((f) => f.id === pm.feature.id);
+      feats = feats.slice(0, i);
+    }
+    try {
+      this.previewResult = await this.kernel.rebuild(feats, pm.feature);
+      const st = this.previewResult.statuses.find((s) => s.id === pm.feature.id);
+      this.message = st?.error ? { text: st.error, kind: "error" } : null;
+    } catch (e) {
+      this.message = { text: (e as Error).message, kind: "error" };
+    }
+    this.changed();
   }
 
   nextName(base: string) {
@@ -659,9 +653,6 @@ export class App {
     this.hover = item;
     this.changed();
   }
-
-  /** Active selection box of a field PropertyManager (patterns, mirror, shell). */
-  pmField: string = "seeds";
 
   /** PropertyManagers whose selection boxes receive graphics and tree picks. */
   isFieldPM() {
@@ -982,7 +973,7 @@ export class App {
     // Editing in an assembly: a planar face of another component (an in-context reference).
     const first = this.selection[0];
     if (first && first.kind === "face" && first.body !== undefined && this.asmStack[this.asmStack.length - 1]?.context) {
-      void this.startExternalSketch(first);
+      void this.here.startExternalSketch(first);
       return true;
     }
     const plane = this.planeRefFromSelection();
@@ -1003,8 +994,6 @@ export class App {
     this.enterSketch(f, plane.frame, true, wasDirty);
     return true;
   }
-  /** "Select a plane" state after clicking Sketch with nothing selected. */
-  pendingSketch = false;
 
   /** Insert > Sketch on a planar face of another component (Edit Part in context, G1d). */
   private async startExternalSketch(item: SelItem) {
@@ -1455,7 +1444,8 @@ export class App {
       this.previewResult = null;
       // The first solid of a part is zoomed to fit, as in SOLIDWORKS.
       const hadBody = !!this.result?.mesh;
-      this.rebuild().then(() => !hadBody && this.result?.mesh && this.viewHooks.fit?.());
+      const me = this.here;
+      this.rebuild().then(() => !hadBody && me.result?.mesh && me.viewHooks.fit?.());
       return;
     }
     this.pm = null;
@@ -1582,12 +1572,6 @@ export class App {
     this.changed();
   }
 
-  /**
-   * Section View (view-only, not a feature): the plane, offset and side kept. `on` keeps
-   * the section displayed after the PropertyManager closes.
-   */
-  section: { on: boolean; ref: GeomRef; offset: number; flip: boolean } | null = null;
-
   /** View > Display > Section View: open its PropertyManager, or turn an active section off. */
   toggleSection() {
     if (this.section?.on && this.pm?.kind !== "section") {
@@ -1623,7 +1607,11 @@ export class App {
    * Convert Entities: project the selected model edges/faces onto the open sketch and add
    * them as sketch entities with On Edge relations (shared endpoints are merged).
    */
-  async applyConvert() {
+  applyConvert(): Promise<void> {
+    return this.here.convertSelection();
+  }
+
+  private async convertSelection() {
     const s = this.sketch;
     const mesh = this.result?.mesh;
     if (!s) return;
@@ -1689,9 +1677,6 @@ export class App {
     this.selection = [];
     this.resolveSketch();
   }
-
-  /** Results of the last equation evaluation (Equations dialog "Evaluates to"). */
-  equationResults: { values: Record<string, number>; errors: Record<string, string> } = { values: {}, errors: {} };
 
   /** Evaluate global variables and equations; re-solve sketches whose dimensions changed. */
   runEquations() {
@@ -1838,19 +1823,13 @@ export class App {
     this.filterOn = true;
     this.changed();
   }
-  /** Entities under the cursor offered by Select Other (right-click > Select Other). */
-  selectOther: { x: number; y: number; items: SelItem[] } | null = null;
-
-  /** Measure dialog (Evaluate > Measure) is open: selections are measured. */
-  measureOpen = false;
-  measureResult: { distance: number; p1: [number, number, number]; p2: [number, number, number] } | null = null;
-  /** Measure in an assembly (G1c): the selected entities at their occurrences' placements. */
-  asmMeasure: AsmMeasureReply | null = null;
-  private measureSeq = 0;
-
   /** Minimum distance between the first two measurable selections (kernel, exact). In an
    * assembly every selected entity is measured at its placement (G1c). */
   runMeasure() {
+    this.here.measureSelection();
+  }
+
+  private measureSelection() {
     if (this.asm) {
       const seq = ++this.measureSeq;
       this.asm
@@ -1892,10 +1871,6 @@ export class App {
     else delete this.doc.material;
     this.changed();
   }
-
-  /** Tree item being renamed in place, and a counter that collapses all tree items. */
-  renaming: Id | null = null;
-  treeCollapse = 0;
 
   /** Suppress / Unsuppress. With several configurations: in this configuration (the
    * default, 🔍 Options > Configurations) or in all of them (G1e). */
@@ -2063,7 +2038,8 @@ export class App {
     this.history.clear();
     this.dirty = true;
     this.fileHandle = null;
-    this.rebuild().then(() => this.viewHooks.fit?.());
+    const me = this.here;
+    this.rebuild().then(() => me.viewHooks.fit?.());
   }
 
   /** Hide/Show Body, Transparency and Appearance colour of the part (view-only, undoable). */
@@ -2085,7 +2061,8 @@ export class App {
     this.selection = [];
     this.history.clear();
     this.dirty = false;
-    this.rebuild().then(() => fit && this.viewHooks.fit?.());
+    const me = this.here;
+    this.rebuild().then(() => fit && me.viewHooks.fit?.());
   }
 
   serialize() {
@@ -2122,6 +2099,7 @@ export class App {
     this.leftTab = "tree";
     this.dirty = !s.path;
     this.changed();
+    s.app = this.here;
     void s.compute();
   }
 
@@ -2151,7 +2129,8 @@ export class App {
     this.filePath = null;
     this.dirty = !s.path;
     this.changed();
-    void s.build().then(() => fit && this.viewHooks.fit?.());
+    const me = (s.app = this.here);
+    void s.build().then(() => fit && me.viewHooks.fit?.());
   }
 
   /**
@@ -2269,6 +2248,19 @@ export class App {
     this.changed();
     return true;
   }
+}
+
+const FORWARDED = new Set<PropertyKey>(DOCUMENT_FIELDS);
+for (const key of DOCUMENT_FIELDS) {
+  Object.defineProperty(App.prototype, key, {
+    configurable: true,
+    get(this: App) {
+      return this.tab[key];
+    },
+    set(this: App, value: unknown) {
+      (this.tab as unknown as Record<string, unknown>)[key] = value;
+    },
+  });
 }
 
 export function frameFromFaceSig(sig: { center: [number, number, number]; normal: [number, number, number] }): Frame {
