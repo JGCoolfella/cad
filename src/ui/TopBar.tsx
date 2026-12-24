@@ -6,7 +6,7 @@ import { Icon } from "./icons";
 type Entry = string | "-" | { label: string; items: Entry[] };
 
 const MENUS: { label: string; items: Entry[] }[] = [
-  { label: "File", items: ["file.new", "file.newAssembly", "file.open", "-", "file.save", "file.saveAs", "-", "file.exportStep", "file.exportStl", "-", "file.print"] },
+  { label: "File", items: ["file.new", "file.newAssembly", "file.newDrawing", "file.open", "file.makeDrawing", "-", "file.save", "file.saveAs", "-", "file.exportStep", "file.exportStl", "-", "file.print"] },
   {
     label: "Edit",
     items: [
@@ -38,6 +38,8 @@ const MENUS: { label: string; items: Entry[] }[] = [
   {
     label: "Insert",
     items: [
+      { label: "Drawing View", items: ["drw.standard3View", "drw.modelView", "drw.projectedView", "drw.auxiliaryView", "drw.sectionView", "drw.detailView", "drw.brokenView", "drw.breakoutSection", "drw.cropView", "drw.alternatePosition"] },
+      { label: "Annotations", items: ["ann.note", "ann.balloon", "ann.autoBalloon", "ann.surfaceFinish", "ann.weldSymbol", "ann.holeCallout", "ann.gtol", "ann.datumFeature", "ann.datumTarget", "ann.centerMark", "ann.centerline", "ann.areaHatch", "ann.revisionCloud"] },
       { label: "Boss/Base", items: ["feat.extrude", "feat.revolve", "feat.swept", "feat.lofted", "feat.boundary"] },
       { label: "Cut", items: ["feat.cutExtrude", "feat.cutRevolve", "feat.sweptCut", "feat.loftedCut"] },
       { label: "Features", items: ["feat.fillet", "feat.chamfer", "feat.hole", "feat.draft", "feat.shell", "feat.rib", "feat.wrap", "feat.intersect"] },

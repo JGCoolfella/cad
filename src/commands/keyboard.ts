@@ -37,6 +37,16 @@ export function handleKey(e: KeyboardEvent, ctx: Ctx): boolean {
     if (app.editor.onKey(e.key)) return true;
   }
   if (e.key === "Escape") {
+    if (app.drw?.pm) {
+      // Esc cancels the drawing's PropertyManager (Standard 3 View).
+      app.drw.pm = null;
+      app.changed();
+      return true;
+    }
+    if (app.drw?.selected.length) {
+      app.drw.select([]);
+      return true;
+    }
     if (vp?.viewMode) {
       vp.setViewMode(null);
       return true;

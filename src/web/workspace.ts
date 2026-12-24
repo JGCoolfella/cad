@@ -22,7 +22,7 @@
 export const WORK = "/work";
 
 /** The files the engine is given: what it opens (parts, assemblies, STEP). */
-export const MIRRORED = /\.(ocpart|ocasm|step|stp)$/i;
+export const MIRRORED = /\.(ocpart|ocasm|ocdrw|step|stp)$/i;
 
 /** Folders never walked: hidden ones (`.git`) and package trees. */
 const SKIPPED = (name: string) => name.startsWith(".") || name === "node_modules";

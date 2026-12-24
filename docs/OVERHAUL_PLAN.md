@@ -523,7 +523,71 @@ The current app becomes the reference the new engine must match.
   renderer, not Evaluate dialogs; they stay ⬜ in FEATURE_SPEC section 8 and outside H1.
   Order: H1a → H1b ∥ H1c (disjoint dialogs; both touch `commands.ts` and
   `oc_asm::evaluate` lightly) → H1d.
-- [ ] **H2 Drawings:** exact HLR on the kernel, views, dimensions.
+- [ ] **H2 Drawings:** exact HLR on the kernel, views, dimensions. Designed 2026-12-24
+  (section 8); split into H2a–H2f, in this order: H2a → H2b → H2c → H2d, H2e after H2c
+  (it can run beside H2d), H2f last.
+  Design:
+  1. **Document.** `.ocdrw` is a zip container like `.ocasm` (`document.json`, format
+     `opencad-drawing`, version 1, `oc-doc/src/drawing.rs`, migrations as the other
+     documents): `models` (the assembly's `Component`: path, kind, configuration; found by
+     the assembly's path search and saved relative to the drawing), `sheets` (name, size in
+     mm, scale, type of projection, sheet format) and per sheet `views` (`model` with an
+     orientation, or `projected` from a parent on a side; position on the sheet, optional
+     scale, display style and tangent edges). Annotations (H2c) refer to model geometry by
+     persistent names (section 3) through the view's HLR sources. View caches (the HLR
+     result per view, keyed by the model's regeneration key) go into the container in H2b.
+  2. **Models.** The engine reads a drawing's model as a one-instance assembly through the
+     `Assembler` (`drw_views`), so path search, configurations, the regeneration cache and
+     the geometry hosts are the assembly's; assembly drawings come at no extra design cost.
+  3. **HLR.** `Kernel::hidden_lines` (OCCT `HLRBRep_Algo`, exact): each piece has its class
+     (sharp, smooth = tangent, sewn = seam, outline = silhouette), visibility, the model edge
+     or face it came from, an exact line or arc where it is one, and a polyline. Edge
+     regularity is encoded on a topology copy (bodies are shared and never changed). Draft
+     quality (`HLRBRep_PolyAlgo`) only if exact HLR is too slow on large assemblies (H2b
+     measures). Runs in the engine job; on geometry hosts / host workers for many views in
+     H2b.
+  4. **Sheet drawing.** One display list (`src/drawing/display.ts`: lines, arcs, polylines,
+     text in sheet mm with pens) drawn on a Canvas 2D over the graphics area in both apps;
+     the same list feeds print, PDF and DXF (H2e). Measured: redraw of 1 M segments 39 ms on
+     Canvas 2D vs 590 ms to build the same as SVG. `oc-render` draws shaded views into images
+     placed on the sheet (H2b).
+  5. **UI.** SOLIDWORKS's drawing CommandManager (View Layout, Annotation, Sheet Format),
+     PropertyManagers, Insert > Drawing View / Annotations, Document Properties > Drafting
+     Standard, Options > Drawings; behaviours we cannot confirm become options marked 🔍.
+     Drawings need the native engine: the desktop app and the browser (including its three.js
+     fallback, the sheet being 2D); greyed in Electron.
+  6. **Output.** Print and PDF from the display list; DXF (R12/2000 entities) from it; no DWG
+     (proprietary; LibreDWG is GPL; the ODA SDK needs a paid licence).
+  - [x] **H2a (L) A drawing of a part end to end.** Kernel HLR with tests and the corpus
+    golden (`corpus/drawings/hlr.json`: 17 parts × front, top, right, isometric; counts and
+    lengths per class, bounds); the drawing document and `.ocdrw`; engine `drw_open`,
+    `drw_views`, `drw_save`; Tauri commands and the browser's engine worker; File > New
+    Drawing (Sheet Format/Size dialog, then Standard 3 View), File > Make Drawing from Part,
+    Standard 3 View PM, Sheet Properties (name, size, scale, projection, format), the sheet
+    format (border, zones' marks, an original title block, the projection symbol), the
+    drawing's FeatureManager tree, select / drag views (projected views keep their
+    alignment, parents take them along), Delete (with dependent views), undo, Zoom to Fit,
+    pan and zoom, save and open. Checks: `oc-kernel-occt` and `oc-graph` HLR tests, `oc-doc`
+    and `oc-engine` drawing tests, vitest `src/drawing/drawing.test.ts`, `native:drawing`
+    and `web:drawing` (`crates/oc-app/scripts/drawing.js`).
+  - [ ] **H2b (L) Views.** Model View PM with the View Palette (drag views onto the sheet),
+    Projected View, the Drawing View PM (orientation, scale, display style, tangent edges),
+    hidden lines visible and wireframe in the UI, shaded views from `oc-render` images,
+    assembly drawings, more sheets (tabs, Add Sheet), view caches in `.ocdrw` and out-of-date
+    views updated when a model changes, HLR on hosts and host workers, draft quality if
+    measured necessary. Checks: assembly corpus HLR goldens, a scenario with a changed model.
+  - [ ] **H2c (L) Dimensions and annotations.** References by persistent names through HLR
+    sources; Smart Dimension on views (linear, radial, diameter, angular), Model Items, Note,
+    Center Mark, Centerline, dangling annotations when the model changes, Document
+    Properties > Drafting Standard dimension styles. Checks: dimension values against the
+    model, references surviving edits (the TNP corpus).
+  - [ ] **H2d (L) More views.** Section View (with hatching), Detail View, Auxiliary View,
+    Crop View, Break, Broken-out Section. Checks: section goldens on the corpus.
+  - [ ] **H2e (M) Output.** File > Print (the browser's and the webview's print of the display
+    list at sheet size), Save As PDF (vector), DXF. Checks: PDF and DXF against the display
+    list; DXF read back.
+  - [ ] **H2f (M) Tables and sheet format.** BOM, balloons and Auto Balloon, revision table,
+    title block fields from custom properties, Edit Sheet Format.
 - [ ] **H3 FEA linear static** with CPU path, then optional CUDA/HIP solvers; validated
   against analytic and NAFEMS benchmarks.
 - [ ] **H4 Ray-traced rendering** (hardware RT via ray queries; OptiX/HIP RT optional).
@@ -5726,3 +5790,79 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
     7. **The dialog is modal** (Selected items come from the selection before it opens).
        Recommendation: make it modeless with H1b, which needs picking while Measure is
        open anyway.
+- 2026-12-24 **H2 designed and split; H2a: a drawing of a part end to end** (branch
+  `claude/h2-drawings-3dd409`). The design and the packages are under H2 in phase H.
+  - **Why HLR in the kernel, exact.** OCCT's `HLRBRep_Algo` gives exact curves and the model
+    edge or face behind every piece, which dimensions and annotations need (H2c, by persistent
+    name). It runs on the engine thread per view; the corpus's slowest view (curved-profiles,
+    front) takes 30 ms and all 68 views of the golden 0.9 s, so H2a needs neither the
+    polygonal `HLRBRep_PolyAlgo` nor a cache. H2b measures assemblies before adding draft
+    quality, hosts and view caches. Seams and tangent edges are classified only once edge
+    regularity is encoded (`BRepLib::EncodeRegularity`, on a topology copy: found when the
+    golden showed every cylinder seam as a sharp edge). OCCT returns an edge-on circle as a
+    general curve; such pieces become lines when their polyline is straight and its length
+    equals the chord. A blind hole's floor circle seen from the front lies exactly behind
+    the rim and OCCT reports it hidden; the tests take it as OCCT gives it.
+  - **Why a 2D canvas for the sheet.** Measured in WebView2 / Edge on this machine (one path
+    of N segments, the redraw after a zoom): Canvas 2D 10 k segments 11 ms, 100 k 11 ms, 1 M
+    39 ms; SVG builds the same path in 11 / 50 / 590 ms and redraws a zoom in 15–28 ms. The
+    renderer (`oc-render`) is for shaded pixels; drawing sheets are lines and text, and a
+    display list in sheet millimetres also serves printing, PDF and DXF (H2e). The canvas is
+    opaque over the 3D view in both apps.
+  - **Why `.ocdrw` is a container.** As `.ocasm`: `document.json` now, view caches (H2b) and
+    preview images later, without a format change.
+  - **Models through the Assembler.** A drawing's part is a one-instance assembly built by
+    `Assembler::build` (not lightweight), so path search, configurations and the
+    regeneration cache are shared and assembly drawings (H2b) need no other path. A missing
+    model fails its views (an error on each, shown on the tree row) and not the drawing.
+  - **UI.** File > New Drawing (Sheet Format/Size dialog, then the Standard 3 View PM with the
+    open part offered; Browse... for another), File > Make Drawing from Part, the View Layout,
+    Annotation and Sheet Format tabs (Standard 3 View and Sheet Properties live, the rest
+    greyed), Insert > Drawing View and Annotations (greyed but Standard 3 View), the
+    drawing's tree, the sheet with its format, select and drag views with their alignment,
+    Delete, undo, Zoom to Fit, pan and zoom, save and open. Esc clears the selection or
+    cancels the PM.
+  - **Results.**
+    - HLR: `oc-kernel-occt` `tests/hlr.rs` 9 tests; `oc-graph` `tests/hlr.rs` the corpus
+      golden (17 parts × 4 views; every piece has a model source).
+    - Document and engine: `oc-doc` `tests/drawing.rs` 3, `oc-engine` `tests/drawing.rs` 2
+      (front 20 × 10 with 5 visible pieces, top and left boxes, save to a relative path,
+      reopen after moving the folder, a missing part as per-view errors).
+    - UI: vitest `src/drawing/drawing.test.ts` 12 tests (view directions for both
+      projections, the fixture's views, sheet sizes and the title block, Standard 3 View's
+      scale and layout, the display list per style, the session: one undo step for Standard 3
+      View, aligned moves, Delete with dependents and undo without the engine, a change of
+      projection keeping each view's side).
+    - `drawing.js` (35 checks): desktop app (`npm run native:drawing`) and Edge on WebGPU
+      (`npm run web:drawing`) both pass, with the same views, places and geometry. Make
+      Drawing from Part to three computed views: 50 ms in the desktop app, 103 ms in the
+      browser (the part regenerated included).
+    - Rust 332 passed, 0 failed, 18 ignored (`OC_RENDER_REQUIRE_GPU=1`); clippy clean;
+      `test:wasm` 263 passed, 0 failed (the HLR golden matches in WebAssembly too).
+    - The browser's engine grows from 23.0 MB to 23.7 MB raw (OCCT's HLR packages).
+    - Typecheck, vitest 184/184, `npm run build`, `npm run build:web`; `native:smoke` (7
+      faces), `web:smoke` (WebGPU, the three.js fallbacks and the no-graphics message, no
+      failures).
+  - **Deviations.** Files beyond the package's list: `src/web/index.ts` (`drw_*` to the
+    engine worker), `src/web/workspace.ts` (`.ocdrw` mirrored), `src/ui/FileDialog.tsx` (the
+    drawing type), `src/commands/keyboard.ts` (Esc), `src/ui/TopBar.tsx`, `src/ui/icons.tsx`
+    (original drawing icons).
+  - **Questions for the owner** (each with a recommendation):
+    1. *Sheet drawn on a Canvas 2D from a display list* (not `oc-render`, not SVG): measured
+       above. Recommended: keep it; `oc-render` only draws shaded views into images (H2b).
+    2. *Drawings in the browser's three.js fallback.* Assemblies are greyed there because
+       they need the renderer; a drawing needs only the engine and a 2D canvas.
+       Recommended: allow them (as now).
+    3. *Make Drawing from Part saves the part first and the drawing replaces it in the
+       window* (the native app has one document window). Recommended: keep it until there
+       are document windows; File > Open returns to the part.
+    4. *Default sheet and projection by the drafting standard* (ISO and the others: A3
+       landscape, first angle; ANSI: B landscape, third angle), where SOLIDWORKS takes them
+       from the drawing template. Recommended: keep it until drawing templates (H2f).
+    5. *New Drawing starts Standard 3 View rather than Model View* until the View Palette
+       exists (H2b). Recommended: accept for H2a.
+    6. *The title block* is OpenCAD's own (title, drawing number, drawn, date, scale,
+       projection, sheet), not a copy of SOLIDWORKS's formats. Recommended: keep, with
+       fields from custom properties in H2f.
+    7. *No DWG.* DXF in H2e covers exchange; DWG needs LibreDWG (GPLv3: linking it would put the
+       app under the GPL) or the ODA SDK (paid membership). Recommended: no DWG.

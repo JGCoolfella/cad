@@ -22,9 +22,9 @@ mod ffi;
 use cxx::UniquePtr;
 use oc_kernel::validate as v;
 use oc_kernel::{
-    BBox, BooleanOp, ChamferEdge, ChamferSize, Check, Distance, DraftSpec, FilletEdge, KResult, Kernel, KernelError,
-    LoftSpec, MassProps, Mesh, MeshParams, Op, OpKind, Plane, PrismSpec, Primitive, Radius, RevolveSpec, ShellSpec,
-    SweepOrientation, SweepSpec, Target, Tolerances, Topology, Transform,
+    BBox, BooleanOp, ChamferEdge, ChamferSize, Check, Distance, DraftSpec, FilletEdge, Hlr, HlrItem, HlrView, KResult,
+    Kernel, KernelError, LoftSpec, MassProps, Mesh, MeshParams, Op, OpKind, Plane, PrismSpec, Primitive, Radius,
+    RevolveSpec, ShellSpec, SweepOrientation, SweepSpec, Target, Tolerances, Topology, Transform,
 };
 
 /// OCCT version this crate was built against, and whether it is linked statically or as
@@ -373,6 +373,33 @@ impl Kernel for OcctKernel {
         Ok(convert::mesh(&m))
     }
 
+    fn hidden_lines(&self, items: &[HlrItem<'_, Body>], view: &HlrView) -> KResult<Hlr> {
+        let k = OpKind::HiddenLines;
+        if !view.exact {
+            // HLRBRep_PolyAlgo (Draft quality) comes with H2b.
+            return Err(KernelError::input(k, "draft-quality hidden lines are not available yet"));
+        }
+        v::positive(k, "deflection", view.deflection)?;
+        v::positive(k, "angular deflection", view.angular)?;
+        v::direction(k, "view direction", view.dir)?;
+        v::direction(k, "view x direction", view.x)?;
+        let (Some(d), Some(x)) = (oc_kernel::v3::unit(view.dir), oc_kernel::v3::unit(view.x)) else {
+            return Err(KernelError::input(k, "the view's directions are zero"));
+        };
+        if oc_kernel::v3::dot(d, x).abs() > 1e-9 {
+            return Err(KernelError::input(k, "the view's x direction is not perpendicular to its direction"));
+        }
+        let mut placements = Vec::with_capacity(items.len() * 12);
+        for it in items {
+            rigid(k, &it.placement.m)?;
+            placements.extend(it.placement.m.iter().flatten());
+        }
+        let bodies: Vec<&Body> = items.iter().map(|i| i.body).collect();
+        let spec = [view.origin, d, x].concat();
+        let out = ffi::hidden_lines(&list(&bodies), &placements, &spec, view.deflection, view.angular).map_err(|e| convert::error(k, e))?;
+        Ok(convert::hlr(&out))
+    }
+
     fn read_step(&self, data: &[u8]) -> KResult<Op<Body>> {
         op(OpKind::StepRead, ffi::read_step(&self.ffi_tol, data))
     }
@@ -425,6 +452,23 @@ fn native_header(payload: usize) -> Vec<u8> {
     h.extend_from_slice(OCCT_VERSION.as_bytes());
     h.extend_from_slice(&(payload as u64).to_le_bytes());
     h
+}
+
+/// A placement must be a proper rigid motion (an assembly occurrence's): orthonormal, no
+/// reflection, finite.
+fn rigid(k: OpKind, m: &[[f64; 4]; 3]) -> KResult<()> {
+    let orthonormal = (0..3).all(|i| {
+        (0..3).all(|j| {
+            let dot: f64 = (0..3).map(|r| m[r][i] * m[r][j]).sum();
+            (dot - if i == j { 1.0 } else { 0.0 }).abs() < 1e-9
+        })
+    });
+    let det = Transform { m: *m }.det();
+    if orthonormal && det > 0.0 && m.iter().flatten().all(|x| x.is_finite()) {
+        Ok(())
+    } else {
+        Err(KernelError::input(k, "a placement is not a rigid motion"))
+    }
 }
 
 fn point_body(t: &Target<'_, Body>) -> KResult<Option<UniquePtr<ffi::Body>>> {

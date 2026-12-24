@@ -84,6 +84,9 @@ pub enum Job {
     AsmInterference { opts: oc_asm::InterferenceOptions, quality: f64, reply: Sender<Reply> },
     AsmMeasure { picks: Vec<asm::Pick>, quality: f64, reply: Sender<Reply> },
     AsmSave { doc: Box<AssemblyDocument>, path: PathBuf, from: Option<PathBuf>, quality: f64, overrides: asm::Overrides, reply: Sender<Reply> },
+    DrwOpen { path: PathBuf, reply: Sender<Reply> },
+    DrwViews { doc: Box<oc_doc::DrawingDocument>, path: Option<PathBuf>, views: Vec<crate::drawing::ViewReq>, quality: f64, overrides: asm::Overrides, reply: Sender<BytesReply> },
+    DrwSave { doc: Box<oc_doc::DrawingDocument>, path: PathBuf, from: Option<PathBuf>, overrides: asm::Overrides, reply: Sender<Reply> },
 }
 
 /// The argument that makes this program a geometry host (G3b).
@@ -109,6 +112,9 @@ impl Job {
             Job::AsmInterference { .. } => "AsmInterference",
             Job::AsmMeasure { .. } => "AsmMeasure",
             Job::AsmSave { .. } => "AsmSave",
+            Job::DrwOpen { .. } => "DrwOpen",
+            Job::DrwViews { .. } => "DrwViews",
+            Job::DrwSave { .. } => "DrwSave",
         }
     }
 }
@@ -259,6 +265,15 @@ impl Engine {
             }
             Job::AsmSave { doc, path, from, quality, overrides, reply } => {
                 let _ = reply.send(asm::save(&mut self.asm, &mut self.asm_state, &doc, &path, from.as_deref(), quality, &overrides));
+            }
+            Job::DrwOpen { path, reply } => {
+                let _ = reply.send(crate::drawing::open(&path));
+            }
+            Job::DrwViews { doc, path, views, quality, overrides, reply } => {
+                let _ = reply.send(crate::drawing::views(&mut self.asm, &doc, path.as_deref(), &views, quality, &overrides));
+            }
+            Job::DrwSave { doc, path, from, overrides, reply } => {
+                let _ = reply.send(crate::drawing::save(&doc, &path, from.as_deref(), &overrides));
             }
         }));
         if let Err(p) = r {

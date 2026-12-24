@@ -133,6 +133,26 @@ pub mod bridge {
         edge_ends: Vec<u32>,
     }
 
+    /// A visible or hidden piece of a projected edge (`oc_kernel::HlrEdge`). `cls`: 0 sharp,
+    /// 1 smooth, 2 sewn, 3 outline. `src`: 0 none, 1 edge, 2 face (`index` in body `item`).
+    /// `curve`: 0 line (`params` x0 y0 x1 y1), 1 arc (cx cy r start end, counter-clockwise),
+    /// 2 other. `points`: x, y pairs in view coordinates.
+    struct HlrEdgeOut {
+        cls: u8,
+        visible: bool,
+        src: u8,
+        item: u32,
+        index: u32,
+        curve: u8,
+        params: Vec<f64>,
+        length: f64,
+        points: Vec<f64>,
+    }
+
+    struct HlrOut {
+        edges: Vec<HlrEdgeOut>,
+    }
+
     unsafe extern "C++" {
         include!("oc-kernel-occt/cpp/shim.h");
 
@@ -177,6 +197,10 @@ pub mod bridge {
         fn distance(a: &Body, ka: u8, ia: u32, b: &Body, kb: u8, ib: u32) -> Result<DistOut>;
         fn check(tol: &Tol, body: &Body) -> Result<CheckOut>;
         fn tessellate(body: &Body, linear: f64, angular: f64) -> Result<MeshOut>;
+        /// Exact hidden-line removal of the bodies, each at its placement (12 numbers, a 3×4
+        /// matrix by rows), viewed along `view` = origin, direction towards the viewer, x
+        /// direction (9 numbers).
+        fn hidden_lines(bodies: &BodyList, placements: &[f64], view: &[f64], deflection: f64, angular: f64) -> Result<HlrOut>;
         /// Size of OCCT's default thread pool (0 = one per logical processor).
         fn set_threads(n: u32) -> Result<()>;
 

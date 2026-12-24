@@ -4,6 +4,8 @@
  * the viewport reads from it every frame it renders.
  */
 import type { AssemblySession } from "../assembly/session";
+import { openDrawing as readDrawing, type DrawingSession } from "../drawing/session";
+import type { SheetDialogState } from "../drawing/DrawingPM";
 import type { ContextEntry } from "../assembly/context";
 import type { AsmMeasureReply, AssemblyDocument } from "../assembly/types";
 import type {
@@ -187,6 +189,10 @@ export class App {
   /** Assemblies a component was opened from (Open Part / Open Assembly, G1b), innermost
    * last: Return to Assembly goes back to the last one. `file` is the component opened. */
   asmStack: { session: AssemblySession; dirty: boolean; file: string; context?: ContextEntry }[] = [];
+  /** The open drawing (OVERHAUL_PLAN H2a; the native engine); the part is unused meanwhile. */
+  drw: DrawingSession | null = null;
+  /** The Sheet Format/Size dialog (a new drawing) or Sheet Properties. */
+  sheetDialog: SheetDialogState | null = null;
 
   selection: SelItem[] = [];
   hover: SelItem | null = null;
@@ -374,18 +380,21 @@ export class App {
   }
 
   canUndo() {
+    if (this.drw) return this.drw.canUndo();
     if (this.asm) return this.asm.canUndo();
     if (this.undoBlocked()) return false;
     return this.sketch ? this.sketch.history.canUndo : this.history.canUndo;
   }
 
   canRedo() {
+    if (this.drw) return this.drw.canRedo();
     if (this.asm) return this.asm.canRedo();
     if (this.undoBlocked()) return false;
     return this.sketch ? this.sketch.history.canRedo : this.history.canRedo;
   }
 
   undo() {
+    if (this.drw) return this.drw.pm ? undefined : this.drw.undo();
     if (this.asm) return this.asm.matePM || this.asm.placing || this.asm.isDragging ? undefined : this.asm.undo();
     if (this.undoBlocked()) return;
     if (this.sketch) return this.sketchUndo();
@@ -395,6 +404,7 @@ export class App {
   }
 
   redo() {
+    if (this.drw) return this.drw.pm ? undefined : this.drw.redo();
     if (this.asm) return this.asm.matePM || this.asm.placing || this.asm.isDragging ? undefined : this.asm.redo();
     if (this.undoBlocked()) return;
     if (this.sketch) return this.sketchRedo();
@@ -2025,6 +2035,7 @@ export class App {
   /** Unsaved changes are the caller's to ask about (`UiHooks.whenSaved`). */
   newDocument() {
     this.asm = null;
+    this.drw = null;
     this.filePath = null;
     const n = (parseInt(this.doc.name.replace(/\D/g, "")) || 0) + 1;
     this.doc = App.newDocument(n);
@@ -2040,6 +2051,7 @@ export class App {
   /** File > Open of a STEP file: a new part with an Imported1 feature. */
   importStep(text: string, name: string) {
     this.asm = null;
+    this.drw = null;
     this.filePath = null;
     const doc = App.newDocument(1);
     doc.name = name.replace(/\.[^.]+$/, "");
@@ -2064,6 +2076,7 @@ export class App {
 
   loadDocument(text: string, name?: string, fit = true) {
     this.asm = null;
+    this.drw = null;
     this.filePath = null;
     this.doc = migrateDocument(JSON.parse(text));
     if (name) this.doc.name = name.replace(/\.[^.]+$/, "");
@@ -2084,6 +2097,34 @@ export class App {
     return JSON.stringify(this.doc, null, 1);
   }
 
+  /** Opens the drawing at `path` (File > Open; the scenarios). */
+  async openDrawingFile(path: string) {
+    this.openDrawing(await readDrawing(this, path));
+    return this.drw!;
+  }
+
+  /** Makes `s` the open document (New Drawing, Make Drawing from Part, or a drawing opened). */
+  openDrawing(s: DrawingSession) {
+    this.asm = null;
+    this.asmStack = [];
+    this.drw = s;
+    this.doc = App.newDocument(1);
+    this.result = null;
+    this.previewResult = null;
+    this.sketch = null;
+    this.pm = null;
+    this.selection = [];
+    this.hover = null;
+    this.history.clear();
+    this.fileHandle = null;
+    this.filePath = null;
+    this.measureOpen = false;
+    this.leftTab = "tree";
+    this.dirty = !s.path;
+    this.changed();
+    void s.compute();
+  }
+
   /** Makes `s` the open document (New Assembly, or an assembly opened). */
   openAssembly(s: AssemblySession, fit = true) {
     // The browser's three.js fallback has the native engine but no GPU renderer for assemblies.
@@ -2097,6 +2138,7 @@ export class App {
       this.asm.placing = null;
     }
     this.asm = s;
+    this.drw = null;
     this.doc = App.newDocument(1);
     this.result = null;
     this.previewResult = null;
@@ -2161,9 +2203,9 @@ export class App {
     }
   }
 
-  /** The open document's name (assembly or part). */
+  /** The open document's name (drawing, assembly or part). */
   docName() {
-    return this.asm?.name ?? this.doc.name;
+    return this.drw?.name ?? this.asm?.name ?? this.doc.name;
   }
 
   /**
