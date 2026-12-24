@@ -370,43 +370,13 @@ fn placements(b: &Built, moved: bool) -> Value {
     })
 }
 
-/// Mass properties of the last build's occurrences, for unit density, at their placements
-/// (Evaluate > Mass Properties in an assembly). Suppressed components are left out (they
-/// are not occurrences); hidden ones count, as in SOLIDWORKS (🔍). The UI applies each
-/// part's material density and combines them.
-pub fn mass(a: &mut Assembler<OcctKernel>, st: &AsmState, quality: f64) -> Reply {
+/// Mass properties of the last build (Evaluate > Mass Properties in an assembly, G1b; H1a:
+/// densities, inertia, overrides, Selected items: `crate::mass::assembly`). Suppressed
+/// components are left out (they are not occurrences); hidden ones count unless the dialog's
+/// Include hidden bodies/components is cleared.
+pub fn mass(a: &mut Assembler<OcctKernel>, st: &AsmState, quality: f64, opts: &crate::mass::MassOptions) -> Reply {
     let b = st.built.as_ref().ok_or("no assembly is built")?;
-    let mut per_part: HashMap<String, Value> = HashMap::new();
-    let mut out = vec![];
-    // Lightweight parts resolved at once (G3a).
-    let hashes: Vec<String> = b.occurrences.iter().map(|o| o.part.clone()).collect();
-    a.resolve_many(&hashes, quality);
-    for o in &b.occurrences {
-        if !per_part.contains_key(&o.part) {
-            let v = if a.resolve(&o.part, quality) {
-                let p = &a.parts[&o.part];
-                let material = p.doc.as_ref().and_then(|d| d.material.clone());
-                match p.live.as_ref().and_then(|l| l.shape.clone()) {
-                    Some(shape) => {
-                        let m = a.regen.kernel().mass_properties(&shape.body).map_err(|e| e.to_string())?;
-                        json!({ "volume": m.volume, "area": m.area, "center": m.center, "material": material })
-                    }
-                    None => Value::Null,
-                }
-            } else {
-                Value::Null
-            };
-            per_part.insert(o.part.clone(), v);
-        }
-        let v = &per_part[&o.part];
-        if v.is_null() {
-            continue;
-        }
-        let c: [f64; 3] = serde_json::from_value(v["center"].clone()).unwrap_or_default();
-        out.push(json!({ "path": o.path, "part": o.part, "name": a.parts[&o.part].name, "volume": v["volume"], "area": v["area"], "center": o.world.apply(c), "material": v["material"] }));
-    }
-    // What resolving them took (G3c; native scripts): parts read from B-rep caches or regenerated.
-    Ok(json!({ "occurrences": out, "read": a.stats.read, "regenerated": a.stats.regenerated }))
+    crate::mass::assembly(a, b, quality, opts)
 }
 
 /// Interference Detection (G1c) over the last build: the selected components (instance

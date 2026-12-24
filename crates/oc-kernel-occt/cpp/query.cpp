@@ -205,10 +205,18 @@ std::array<double, 6> bbox(const Body &body) {
   return out;
 }
 
-MassOut mass(const Body &body) {
+// Volume properties (inertia about the centre of mass) and area. `eps` > 0: adaptive
+// integration until OCCT's relative error estimate per face is below it (H1a's Accuracy
+// Level; above 1e-3 OCCT integrates non-adaptively); 0: the standard Gauss integration.
+static MassOut mass_out(const Body &body, double eps) {
   GProp_GProps v, s;
-  BRepGProp::VolumeProperties(body.s, v);
-  BRepGProp::SurfaceProperties(body.s, s);
+  if (eps > 0) {
+    BRepGProp::VolumeProperties(body.s, v, eps);
+    BRepGProp::SurfaceProperties(body.s, s, eps);
+  } else {
+    BRepGProp::VolumeProperties(body.s, v);
+    BRepGProp::SurfaceProperties(body.s, s);
+  }
   MassOut out{};
   out.volume = v.Mass();
   out.area = s.Mass();
@@ -222,6 +230,13 @@ MassOut mass(const Body &body) {
   for (double x : {i1, i2, i3}) out.moments.push_back(x);
   for (const gp_Vec &a : {pp.FirstAxisOfInertia(), pp.SecondAxisOfInertia(), pp.ThirdAxisOfInertia()}) push3(out.axes, a.XYZ());
   return out;
+}
+
+MassOut mass(const Body &body) { return mass_out(body, 0); }
+
+MassOut mass_within(const Body &body, double eps) {
+  if (!(eps > 0)) fail("input", "the relative accuracy must be positive");
+  return mass_out(body, eps);
 }
 
 static TopoDS_Shape target(const Body &b, uint8_t kind, uint32_t i) {

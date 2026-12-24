@@ -7,6 +7,7 @@
 import type { EdgeSig, FaceSig, Feature, Frame, RebuildResult } from "../core/types";
 import type { ConvertedCurve, MeasureRef, MeasureResult } from "../kernel/protocol";
 import type { KernelApi } from "../kernel/client";
+import type { MassOptions, PartMassReply } from "../app/massProps";
 import { invoke } from "./tauri";
 
 type Pending = { resolve: (v: RebuildResult) => void; reject: (e: Error) => void };
@@ -98,8 +99,9 @@ export class NativeKernelClient implements KernelApi {
     return invoke<null>("engine_clear_cache");
   }
 
-  massProps(features: Feature[]) {
-    return invoke<{ volume: number; area: number; centerOfMass: [number, number, number] } | null>("engine_mass_props", { features });
+  /** Evaluate > Mass Properties (H1a): exact on the B-rep, with the dialog's options. */
+  massProps(features: Feature[], options?: MassOptions) {
+    return invoke<PartMassReply | null>("engine_mass_props", options ? { features, options } : { features });
   }
 
   /** Viewport GPU adapter and backend. */

@@ -33,6 +33,7 @@
     "web:lod": "node scripts/web-check.mjs lod",
     "web:scale": "node scripts/web-check.mjs scale",
     "web:files": "node scripts/web-check.mjs files",
+    "web:massprops": "node scripts/web-check.mjs massprops",
     "web:relink": "node scripts/web-relink.mjs",
     "native": "npm run build && cargo run -p oc-app --release --features custom-protocol",
     "native:dev": "cargo run -p oc-app",
@@ -41,6 +42,7 @@
     "native:picking": "npm run build && cargo run -p oc-app --release --features custom-protocol -- --script=crates/oc-app/scripts/picking.js --smoke=native-picking.png",
     "native:assembly": "npm run build && cargo run -p oc-app --release --features custom-protocol -- --script=crates/oc-app/scripts/assembly.js --smoke=native-assembly.png",
     "native:configurations": "npm run build && cargo run -p oc-app --release --features custom-protocol -- --script=crates/oc-app/scripts/configurations.js --smoke=native-configurations.png",
+    "native:massprops": "npm run build && cargo run -p oc-app --release --features custom-protocol -- --script=crates/oc-app/scripts/massprops.js --smoke=native-massprops.png",
     "native:lod": "npm run build && cargo run -p oc-app --release --features custom-protocol -- --script=crates/oc-app/scripts/lod.js --smoke=native-lod.png",
     "native:scale": "npm run build && cargo run -p oc-asm --release --example scale -- target/scale && cargo run -p oc-app --release --features custom-protocol -- --script=crates/oc-app/scripts/scale.js --smoke=native-scale.png"
   },

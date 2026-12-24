@@ -163,9 +163,13 @@ fn deferred_mass_equals_direct() {
             },
         }
     };
-    let (want, _) = run(&mut engine(), None);
+    let (mut want, _) = run(&mut engine(), None);
     let (mut e, p) = hosted(3);
-    let (got, rounds) = run(&mut e, Some(&p));
+    let (mut got, rounds) = run(&mut e, Some(&p));
+    // What depends on when it ran.
+    for v in [&mut want, &mut got] {
+        v.as_object_mut().unwrap().remove("timeMs");
+    }
     let _ = std::fs::remove_file(Path::new(&path));
     assert_eq!(rounds, 1);
     assert_eq!(want["regenerated"], 3);

@@ -636,7 +636,10 @@ export const COMMANDS: Command[] = [
   { id: "asm.smartMates", label: "SmartMates", icon: "mate", tip: "Mates components by dragging one onto another (Alt-drag), or from Move Component: double-click an entity, then click the one to mate it with.", run: (c) => { const s = c.app.asm; if (!s) return; if (!s.movePM) s.openMove(false); s.movePM!.smartMates = !s.movePM!.smartMates; if (!s.movePM!.smartMates) s.smart?.cancel(); c.app.changed(); }, enabled: inAsm, checked: (c) => !!c.app.asm?.movePM?.smartMates },
   // ------------------------------------------------------------ evaluate / tools
   { id: "eval.measure", label: "Measure", icon: "measure", tip: "Calculates distance, length, surface area, angle, circles and XYZ location of selected entities.", run: (c) => { c.app.measureOpen = !c.app.measureOpen; if (c.app.measureOpen) c.app.runMeasure(); c.app.changed(); }, checked: (c) => c.app.measureOpen },
-  { id: "eval.massProps", label: "Mass Properties", icon: "massProps", run: (c) => c.ui.showMassProps() },
+  { id: "eval.massProps", label: "Mass Properties", icon: "massProps", tip: "Displays the mass properties of the part or assembly: mass, centre of mass, moments and principal axes of inertia.", run: (c) => c.ui.showMassProps() },
+  // H1a audit: the plan's H1d and H1c.
+  todo("eval.sectionProps", "Section Properties", "section", "Evaluates section properties for faces and sketches that lie in parallel planes."),
+  todo("asm.clearance", "Clearance Verification", "intersect", "Checks the clearance between selected components."),
   { id: "tools.equations", label: "Equations...", icon: "equations", tip: "Manages global variables and equations that drive dimensions.", run: (c) => c.ui.showEquations() },
   { id: "feat.editMaterial", label: "Edit Material", icon: "material", tip: "Applies a material to the part (used by Mass Properties).", run: (c) => c.ui.showMaterial() },
   { id: "tools.options", label: "Options...", icon: "options", run: (c) => c.ui.showOptions() },

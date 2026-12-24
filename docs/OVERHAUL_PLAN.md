@@ -489,7 +489,40 @@ The current app becomes the reference the new engine must match.
 
 ### Phase H: modules
 
-- [ ] **H1 Evaluate:** exact mass properties, measure, interference/clearance.
+- [ ] **H1 Evaluate:** exact mass properties, measure, interference/clearance. Audited and
+  split on 2026-12-24 (section 8, "H1 audit"): what exists is exact on the B-rep (OCCT
+  `BRepGProp`, `BRepExtrema`, the exact common of interference pairs), but each dialog lacks
+  much of SOLIDWORKS'. Too big for one session (L); split, in this order:
+  - [x] **H1a Mass Properties to parity** (M–L; done 2026-12-24, section 8) — part and assembly, both apps: inertia
+    tensor at the centre of mass and at the output coordinate system (positive or negative
+    tensor notation), principal axes and moments, Report coordinate values relative to
+    (the part's coordinate systems), Override Mass Properties (mass, centre of mass, moments
+    of inertia; kept in the document, used by assemblies), the Options dialog (document or
+    custom units, decimals, scientific notation, density, Accuracy Level), Selected items
+    (components), Include hidden bodies/components, Print, Copy to Clipboard, Recalculate;
+    every value from the kernel trait (`mass_properties`, an accuracy-bounded variant) and
+    combined in the engine. Checks: analytic box, cylinder and sphere tensors, a placed and
+    rotated assembly, the corpus assembly against its parts; a native and browser scenario.
+  - [ ] **H1b Measure to parity** (M) — Arc/Circle Measurements (Center to Center, the
+    default, Minimum, Maximum, Custom per arc), Point-to-Point mode, Projected On (none,
+    screen, a plane or face), Units/Precision (document or custom units, decimals,
+    scientific notation), Show XYZ Measurements, normal distance of parallel planes, a face's
+    perimeter, every single-entity value from the engine for parts as for assemblies, the
+    measurement history; parts and assemblies. Checks: analytic distances between circles,
+    cylinders and planes; scenario.
+  - [ ] **H1c Interference remainder and Clearance Verification** (M) — Include multibody
+    part interferences (the bodies of one part against one another); Clearance Verification,
+    a new Evaluate command for assemblies (selected components or the rest of the
+    assembly, Acceptable minimum clearance, the exact minimum distance of every pair below
+    it with its points, Ignore, the Options and Non-studied components of SOLIDWORKS'
+    PropertyManager). GPU or mesh pre-screening only if a measurement on the generated
+    10 000-component assembly shows the box pre-screen is not enough.
+  - [ ] **H1d Section Properties** (S–M) — area, centroid, second moments of area and polar
+    moment of planar faces and sketch regions, on H1a's tensor code.
+  Curvature, zebra stripes, draft, undercut and thickness analysis are display tools of the
+  renderer, not Evaluate dialogs; they stay ⬜ in FEATURE_SPEC section 8 and outside H1.
+  Order: H1a → H1b ∥ H1c (disjoint dialogs; both touch `commands.ts` and
+  `oc_asm::evaluate` lightly) → H1d.
 - [ ] **H2 Drawings:** exact HLR on the kernel, views, dimensions.
 - [ ] **H3 FEA linear static** with CPU path, then optional CUDA/HIP solvers; validated
   against analytic and NAFEMS benchmarks.
@@ -5612,3 +5645,84 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
     6. Safari is checked on a Mac when the native app is packaged for macOS.
     **W1 is complete.** The live site still runs the TypeScript engine until the owner
     deploys (`npm run deploy:web`).
+- 2026-12-24 **H1 audit** (Evaluate; started with H2, owner's go-ahead). What existed:
+  - Part Mass Properties: exact (OCCT `BRepGProp` on the final body) but only mass, volume,
+    area and centre of mass, two decimals in millimetres and grams, a density box; the
+    kernel already computed the inertia tensor and principal axes and never sent them.
+    Assembly Mass Properties: per-occurrence unit-density values combined in TypeScript,
+    no inertia. No units, decimals, notation, output coordinate system, override, Print or
+    Copy.
+  - Measure: parts from the display mesh's kernel-exact signatures, distances by
+    `BRepExtrema` (exact); assemblies on placed bodies in the engine. Missing:
+    centre-to-centre / minimum / maximum / custom arc distances, Point-to-Point,
+    Projected On, units and precision, Show XYZ, history.
+  - Interference Detection: exact B-rep common after a box pre-screen. Missing: multibody
+    parts, fasteners, cosmetic threads. Clearance Verification and Section Properties
+    absent (not even greyed).
+  - Curvature, zebra stripes, draft, undercut and thickness analysis are renderer display
+    tools: left out of H1 (FEATURE_SPEC section 8).
+  - Split into H1a (Mass Properties), H1b (Measure), H1c (Interference remainder and
+    Clearance Verification), H1d (Section Properties); see the H1 entry in phase H.
+- 2026-12-24 **H1a done** (Mass Properties to parity), branch `claude/h1-evaluate-4bec38`.
+  - Kernel: `oc_kernel::mass` (`Inertial` placed, combined by the parallel axis theorem, in
+    an output `Frame`, overridden; principal axes by a Jacobi eigen-solver; `products` for
+    positive notation) and `Kernel::mass_properties_within` (OCCT's adaptive integration).
+    The OCCT tensor's off-diagonal terms are `−∫xy dm` (checked on a turned box).
+  - Engine: `oc_engine::mass` behind `engine_mass_props` and `asm_mass` with an optional
+    `options` (density, material densities, output frame, override, Include hidden,
+    Selected items); replies keep the earlier fields. `MassOverride` in part and assembly
+    documents (`massOverride`, canonical kg, mm, kg·mm² about the centre of mass, plus the
+    dialog's entries); a part's override counts in every assembly that uses it.
+  - Webview: `src/ui/MassPropsDialog.tsx` and `MassPropsOptions.tsx` (the dialog, Mass/Section
+    Property Options, Override Mass Properties), `src/app/massProps.ts` (text, units,
+    notation, override conversions); Document Properties > Units Mass/Section Properties
+    decimals; Section Properties and Clearance Verification greyed on the Evaluate tabs.
+  - Tests: `oc-kernel` mass (5), `oc-kernel-occt/tests/mass.rs` (box, cylinder and sphere
+    tensors against closed forms; a turned box; a compound and a turned output frame
+    against the kernel; the adaptive integration), `oc-doc` round trip of overrides,
+    `oc-engine/tests/mass.rs` (the pin and plate against hand-worked cylinders and blocks; a
+    turned frame's products of inertia and principal axes; overrides; a temporary assembly
+    with a material density, a Density property, the default and an overridden part, turned
+    and hidden components, Selected items, Include hidden, the assembly's override; the
+    corpus bracket against its parts placed by the test), vitest `massProps.test.ts` (10),
+    the scenario `crates/oc-app/scripts/massprops.js` (27 checks; `native:massprops`,
+    `web:massprops`).
+  - Measurement, the Accuracy Level (pin, two cylinders): the standard integration gives
+    the mass, centre and moments to 1e-15 relative in 0.41 ms. OCCT's adaptive integration
+    bounds only the volume's error: at a bound of 1e-3, 1e-5, 1e-7, 1e-9, 1e-11, Ixx is off
+    by 2.8e-5, 8.1e-7, 8.1e-7, 1.6e-8, 2.2e-10 (up to about 20 times the bound) and it takes
+    1.6–3.9 ms. On a lofted (B-spline) body the standard and adaptive volumes agreed to all
+    printed digits. So the dialog keeps the standard integration and greys the slider;
+    `mass_properties_within` stays in the trait for a later use, tested.
+  - Deviations: the dialog is modal (Selected items are the components selected before it
+    opens, removable in its list); overrides apply to All configurations only; a
+    sub-assembly's own override is not applied inside a parent assembly; assemblies have no
+    coordinate systems yet (Report coordinate values relative to lists only the default);
+    Create Center of Mass feature, Show weld bead mass and Show output coordinate system in
+    corner of window are greyed.
+  - Checks (2026-12-24, GUI and browser checks one at a time): Rust 333 passed, 0 failed, 17
+    ignored (`OC_RENDER_REQUIRE_GPU=1`); clippy clean; typecheck; vitest 182/182; `npm run
+    build`, `npm run build:web`; `test:wasm` 264 passed, 0 failed. Desktop app: `--smoke` 7
+    faces, `assembly.js` ok (its drag check failed once while another session's browser
+    checks ran and passed on its own), `massprops.js` 27/27. Edge: `web:smoke` (no
+    failures), `web:assembly` ok, `web:massprops` 27/27.
+  - **Owner questions** (each with a recommendation):
+    1. **Accuracy Level greyed.** The standard integration is exact on analytic faces and
+       the fastest; the adaptive one is slower and its bound misses the moments.
+       Recommendation: keep it greyed; revisit only if a freeform part shows the standard
+       integration off.
+    2. **An overridden mass scales the moments of inertia** when they are not overridden
+       (same shape, another density). 🔍 SOLIDWORKS may keep them. Recommendation: keep
+       scaling (it keeps the values consistent); the engine has `scaleInertia` to turn it off.
+    3. **"(user-overridden)" after overridden values** in the text. 🔍 SOLIDWORKS' wording.
+       Recommendation: keep until checked against SOLIDWORKS.
+    4. **Overrides apply to All configurations only.** Recommendation: per-configuration
+       overrides with the configurations work that adds configuration-specific
+       properties, not in H1.
+    5. **A sub-assembly's own override is not applied inside its parent**; parts' overrides
+       are. Recommendation: apply it in H1c, which already reworks assembly evaluation.
+    6. **The custom density of Mass/Section Property Options applies to parts only** (an
+       assembly uses each part's material). 🔍 Recommendation: keep.
+    7. **The dialog is modal** (Selected items come from the selection before it opens).
+       Recommendation: make it modeless with H1b, which needs picking while Measure is
+       open anyway.

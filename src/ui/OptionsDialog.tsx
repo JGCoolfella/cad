@@ -488,7 +488,16 @@ function UnitsPage({ units, setUnits, get, set }: { units: UnitSystem; setUnits:
           <tr>
             <td>Length</td>
             <td className="muted">{unitName[len.length]}</td>
-            <td>.12</td>
+            <td>
+              {/* H1a: the Mass Properties dialog's decimals with Use document settings. */}
+              <select value={String(get("document", "units.massDecimals") ?? 2)} onChange={(e) => set("document", "units.massDecimals", Number(e.target.value))}>
+                {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                  <option key={n} value={n}>
+                    {n === 0 ? "None" : "." + "123456789".slice(0, n)}
+                  </option>
+                ))}
+              </select>
+            </td>
           </tr>
           <tr>
             <td>Mass</td>

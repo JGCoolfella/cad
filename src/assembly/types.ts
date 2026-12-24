@@ -3,7 +3,8 @@
  * (`crates/oc-doc/src/assembly.rs`), and the native engine's build replies
  * (`crates/oc-app/src/asm.rs`). Assemblies exist in the native app only.
  */
-import type { Configurations, EdgeSig, FaceSig, Id, UnitSystem, Vec3 } from "../core/types";
+import type { Configurations, EdgeSig, FaceSig, Id, MassOverride, UnitSystem, Vec3 } from "../core/types";
+import type { MassValues } from "../app/massProps";
 
 export type StdPlane = "front" | "top" | "right";
 
@@ -123,6 +124,8 @@ export interface AssemblyDocument {
   configurations?: Configurations;
   /** Display states (G1e). Absent: one, holding the instances' looks. */
   displayStates?: { active: Id; list: DisplayState[] };
+  /** Evaluate > Mass Properties > Override Mass Properties (H1a). */
+  massOverride?: MassOverride;
 }
 
 export type InstanceState = "fixed" | "under" | "full" | "over" | "suppressed";
@@ -155,9 +158,19 @@ export interface BuildReply {
   timeMs: number;
 }
 
-/** Mass properties per occurrence at unit density (`asm_mass`), centre in assembly coordinates. */
+/**
+ * Mass properties of an assembly (`asm_mass`, H1a): per occurrence its unit-density volume,
+ * area and centroid (assembly coordinates) and its mass at its part's density; `total`: the
+ * included occurrences combined (null: none), with the assembly's own override.
+ */
 export interface MassReply {
-  occurrences: { path: Id[]; part: string; name: string; volume: number; area: number; center: Vec3; material: string | null }[];
+  occurrences: { path: Id[]; part: string; name: string; volume: number; area: number; center: Vec3; material: string | null; mass: number; massCenter: Vec3; included: boolean; overridden: boolean }[];
+  total: MassValues | null;
+  /** Parts whose own override is in the total. */
+  overriddenParts: string[];
+  read: number;
+  regenerated: number;
+  timeMs: number;
 }
 
 /** One interference found by Interference Detection (G1c): two occurrences, the volume of

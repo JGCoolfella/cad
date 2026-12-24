@@ -56,7 +56,7 @@ const TABS: Record<string, Item[]> = {
     { big: "sketch.instant2d" },
     { big: "sketch.shadedContours" },
   ],
-  Evaluate: [{ big: "eval.measure" }, { big: "eval.massProps" }, "|", { big: "view.section" }],
+  Evaluate: [{ big: "eval.measure" }, { big: "eval.massProps" }, { big: "eval.sectionProps" }, "|", { big: "view.section" }],
 };
 
 /** The assembly document's tabs (G1a, native app). */
@@ -77,7 +77,7 @@ const ASM_TABS: Record<string, Item[]> = {
     "|",
     { stack: ["asm.fix", "asm.float", "asm.interference"] },
   ],
-  Evaluate: [{ big: "eval.measure" }, { big: "eval.massProps" }, { big: "asm.interference" }],
+  Evaluate: [{ big: "eval.measure" }, { big: "eval.massProps" }, { big: "eval.sectionProps" }, { big: "asm.interference" }, { big: "asm.clearance" }],
 };
 
 const QUICK = [["home", "file.new"], ["file.save", "edit.undo"], ["file.open", "edit.redo"], ["edit.rebuild", "tools.options"]];
