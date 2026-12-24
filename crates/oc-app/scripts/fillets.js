@@ -30,22 +30,22 @@ const ev = (type, [sx, sy], buttons = 0) => {
   const r = v.overlay.getBoundingClientRect();
   v.overlay.dispatchEvent(new PointerEvent(type, { clientX: r.left + sx, clientY: r.top + sy, bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, buttons }));
 };
-/** Waits for the preview asked for by the last change (it is debounced by 60 ms). */
-let previews = 0;
+/** The feature of the last preview built, to wait for the one of the feature as it is now. */
+let shown = null;
 {
   const rebuild = a.kernel.rebuild.bind(a.kernel);
-  a.kernel.rebuild = async (...x) => {
+  a.kernel.rebuild = async (features, preview, ...more) => {
+    const of = preview && JSON.stringify(preview);
     try {
-      return await rebuild(...x);
+      return await rebuild(features, preview, ...more);
     } finally {
-      previews++;
+      if (of) shown = of;
     }
   };
 }
 const previewed = async (change) => {
-  const n = previews;
   await change();
-  await until(() => previews > n);
+  await until(() => shown === JSON.stringify(a.pm?.feature));
   await wait(60);
   await v.settled();
 };

@@ -146,6 +146,9 @@ As built (E6, section 8), where the table has no row:
 | `<fid>/mid/<loopKey>` | caps on the sketch plane of a two-direction extrude or revolve (they meet inside the body); direction 2 then ends in `start` | as for caps |
 | `<fid>/offset/<faceKey>` | shell: the wall a face gains on the other side of the material | hash of the face's name |
 | `<fid>/edge/<edgeKey>` | outward shell: rounded edge (the corner is `corner`) | hash of the edge's name |
+| `<fid>/blend/<faceKey>` | face fillet, Face Face chamfer (M5): one tag per face it touches, of both sets | hash of the face's name |
+| `<fid>/round/<faceKey>` | full round (M5) | hash of the center face's name |
+| `<fid>/corner/<vertexKey>` | Vertex chamfer (M5): the cut face | hash of the vertex's face names |
 | `<fid>/<wall\|cbore\|cboreFloor\|csk\|tip\|top>/<position>` | Hole Wizard faces | id of the position's sketch point |
 | `<fid>/side/<line>[.a\|.b]`, `<fid>/far/<line>` | rib: face along the sketch line, at its ends, and the far face | sketch line id |
 | `<fid>/side/<entity>~1\|~2\|~cap0\|~cap1` | Thin Feature walls: the two offset copies of an entity and the lines closing open ends | source entity id |
@@ -817,14 +820,14 @@ inside a track in order. Sizes as in section 6; an L package may be split when i
     (translate, rotate), Delete/Keep Body, Intersect.
   - Bodies have persistent names (section 3). Mass Properties and Measure work per body.
   - Checks: new corpus parts with goldens; a scenario.
-- [ ] **M5 (L) Fillets, chamfers and shell.**
-  - Full round, face (two face sets) and setback fillets.
-  - Chamfer Vertex, Offset Face and Face Face.
-  - Multi-thickness shell.
-  - Evidence-gated: what OCCT 8's fillet and offset algorithms do is measured on a torture
-    set first. What they can't do reliably is recorded with its alternative, not shipped
-    half-working.
-  - Checks: the torture set and corpus goldens.
+- [x] **M5a (L) Fillets, chamfers and shell.** Done (2026-12-24, section 8): face and full
+  round fillets, multiple radius, control points; chamfer Vertex, Offset Face and Face Face;
+  multi-thickness shell. Evidence-gated on a torture set (recorded in section 8).
+- [ ] **M5b (M) Setback fillets.** OCCT has no such operation; an n-sided filling meets the
+  bar only on a box corner with equal radii (section 8, M5a). Shown greyed until then.
+  - The corner patch where three fillets of flat faces meet, with a setback distance per edge.
+  - Checks: the patch tangent to its fillets and faces within a stated angle; the volume
+    against a finely sampled reference; the torture set.
 - [ ] **M6 (L; likely M6a curves and threads, M6b holes) Curves, threads and holes.**
   - Curves: Helix and Spiral (pitch, revolutions or height, taper, start angle,
     direction), Projected Curve, Split Line (projection, intersection), Composite Curve,
