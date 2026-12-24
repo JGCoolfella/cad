@@ -130,6 +130,11 @@ impl Flat {
         }
         let head = u32s(4, 4)?;
         let (n, points) = (head[1] as usize, head[2] as usize);
+        // A piece takes 64 bytes and a point 16: counts beyond that are damage, and would
+        // overflow the sizes below where `usize` has 32 bits.
+        if n > b.len() / 64 || points > b.len() / 16 {
+            return None;
+        }
         let nums = f64s(20, 5)?;
         let mut at = 60;
         let mut ints = || {
@@ -389,6 +394,9 @@ mod tests {
         assert_eq!(Flat::decode(&other), None);
         let mut huge = b;
         huge[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(Flat::decode(&huge), None);
+        huge[8..12].copy_from_slice(&2u32.to_le_bytes());
+        huge[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
         assert_eq!(Flat::decode(&huge), None);
     }
 

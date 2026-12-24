@@ -238,6 +238,11 @@ a.setOpt("drawings.perf.autoUpdate", false);
 await writePart(6);
 window.dispatchEvent(new Event("focus"));
 check("automatic update off: the views stay, marked out of date", (await until(() => r.outdated(views()[0]))) && near(topDepth(), 8), topDepth());
+// The View Palette has the changed part by now; the views still stay.
+await wait(500);
+window.dispatchEvent(new Event("focus"));
+await wait(500);
+check("... also once the View Palette shows the changed part", near(topDepth(), 8) && r.outdated(views()[0]), topDepth());
 a.rebuildCommand(false);
 check("Rebuild updates them", (await until(() => near(topDepth(), 6) && !r.outdated(views()[0]))), topDepth());
 a.setOpt("drawings.perf.autoUpdate", auto);

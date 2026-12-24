@@ -67,6 +67,8 @@ export class DrawingSession {
   private computedFor = new Map<Id, string>();
   /** Deleted views' results, by id with their key: undo brings them back without the engine. */
   private retired = new Map<Id, { key: string; g: ViewGeometry }>();
+  /** Views kept as they are though their model changed (automatic update is off). */
+  private late = new Set<Id>();
   /** The models as the last views request found them (path, regeneration errors). */
   models: ViewsReply["models"] = {};
   /** The active sheet. */
@@ -274,7 +276,15 @@ export class DrawingSession {
     const buf = await invoke<ArrayBuffer>("drw_views", { doc: this.doc, path: this.path, views, quality: this.quality, overrides: this.overrides, update });
     const r = unpack(buf) as ViewsReply;
     let failed: ViewGeometry | undefined;
+    const had = new Set(views.filter((q) => q.have).map((q) => q.id));
     for (const g of r.views) {
+      // The engine may know the changed model already (from the View Palette, or a view
+      // placed since): without automatic update a view that is there stays all the same.
+      if (!g.same && !update && had.has(g.id)) {
+        this.late.add(g.id);
+        continue;
+      }
+      this.late.delete(g.id);
       if (g.same) continue;
       if (g.error && this.geometry.get(g.id)?.error !== g.error) failed ??= g;
       this.geometry.set(g.id, g);
@@ -368,7 +378,7 @@ export class DrawingSession {
   /** Whether a view's model changed since the view was computed (automatic update is off). */
   outdated(v: DrawingView): boolean {
     const m = this.modelOfView(v);
-    return !!m && !!this.models[m.id]?.outdated;
+    return this.late.has(v.id) || (!!m && !!this.models[m.id]?.outdated);
   }
 
   /** A view's box on the sheet, or null before its geometry is known. */

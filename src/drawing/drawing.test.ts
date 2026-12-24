@@ -81,7 +81,7 @@ function packViews(views: { id: string; key: string; same: boolean; bounds: [num
 }
 
 function fakeApp(opts: Record<string, unknown> = {}) {
-  const app = { dirty: false, kernel: {}, messages: [] as string[], changed() {}, flash(t: string) { app.messages.push(t); }, opt: (k: string) => opts[k] };
+  const app = { dirty: false, kernel: {}, messages: [] as string[], changed() {}, flash(t: string) { app.messages.push(t); }, opt: (k: string) => opts[k], setOpt: (k: string, v: unknown) => void (opts[k] = v) };
   return app as unknown as App & { messages: string[] };
 }
 
@@ -413,6 +413,22 @@ describe("the drawing session", () => {
     outdated = false;
     await s.refresh(true);
     expect(calls[calls.length - 1].update).toBe(true);
+    expect(s.outdated(s.view("v1")!)).toBe(false);
+  });
+
+  it("without auto-update a view stays though the View Palette has the changed model", async () => {
+    const { app, s } = await standard3();
+    revision = "r1";
+    outdated = false;
+    await s.refresh();
+    app.setOpt("drawings.perf.autoUpdate", false);
+    revision = "r2"; // the engine answers from the changed model
+    await s.refresh();
+    expect(calls[calls.length - 1].update).toBe(false);
+    expect(s.geometry.get("v1")!.key).toMatch(/^r1/);
+    expect(s.outdated(s.view("v1")!)).toBe(true);
+    await s.refresh(true);
+    expect(s.geometry.get("v1")!.key).toMatch(/^r2/);
     expect(s.outdated(s.view("v1")!)).toBe(false);
   });
 
