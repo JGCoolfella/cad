@@ -693,7 +693,9 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   units and placed by the view's position and scale. `display.ts` turns the sheet into a
   display list (lines, arcs, polylines and text in sheet millimetres, with pens), which
   `SheetView.tsx` draws on a 2D canvas laid over the graphics area (the 3D viewport stays
-  under it, unused); print, PDF and DXF (H2e) will come from the same list. The sheet format
+  under it, unused); print, PDF and DXF (H2e) will come from the same list. Hidden lines are
+  in it only where no visible line, and no other hidden one, lies on them (`overlap.ts`:
+  lines and arcs as intervals on their common line or circle). The sheet format
   (`sheets.ts`) and Standard 3 View's layout (`layout.ts`) are plain functions with unit tests
   (`drawing.test.ts`). The browser routes `drw_*` to the engine worker like `asm_*`.
 

@@ -6,9 +6,11 @@
  * A view's pieces come from the engine in model millimetres on the view's plane; they are
  * scaled and moved so the centre of the view's box lands on `view.at`. The view's display
  * style decides what is drawn: hidden lines removed drops hidden pieces, hidden lines
- * visible draws them dashed, wireframe draws them as visible ones. Tangent edges follow the
- * view's setting (visible, with their own font, or removed); seams are never drawn.
+ * visible draws them dashed where nothing else is drawn on them (`overlap.ts`), wireframe
+ * draws them as visible ones. Tangent edges follow the view's setting (visible, with their
+ * own font, or removed); seams are never drawn.
  */
+import { hiddenParts } from "./overlap";
 import type { DrawingView, Sheet, TangentEdges, ViewGeometry, ViewStyle } from "./types";
 import { pieceClass, pieceVisible } from "./types";
 
@@ -71,6 +73,7 @@ export function viewPrims(sheet: Sheet, view: DrawingView, g: ViewGeometry, how:
   const cy = (b[1] + b[3]) / 2;
   const X = (u: number) => view.at[0] + (u - cx) * s;
   const Y = (v: number) => view.at[1] + (v - cy) * s;
+  const covered = how.style === "hiddenLinesVisible" ? hiddenParts(g, how.tangent !== "removed") : null;
   let start = 0;
   for (let i = 0; i < g.n; i++) {
     const k = g.kind[i];
@@ -88,13 +91,14 @@ export function viewPrims(sheet: Sheet, view: DrawingView, g: ViewGeometry, how:
       if (how.tangent === "removed") continue;
       pen = how.tangent === "withFont" ? "chain" : "tangent";
     } else pen = "visible";
-    const c = g.curve.subarray(6 * i, 6 * i + 6);
-    if (c[0] === 0) out.push({ k: "line", a: [X(c[1]), Y(c[2])], b: [X(c[3]), Y(c[4])], pen, view: view.id });
-    else if (c[0] === 1) out.push({ k: "arc", c: [X(c[1]), Y(c[2])], r: c[3] * s, a0: c[4], a1: c[5], pen, view: view.id });
-    else {
-      const pts: number[] = [];
-      for (let p = from; p < end; p++) pts.push(X(g.pts[2 * p]), Y(g.pts[2 * p + 1]));
-      out.push({ k: "poly", pts, pen, view: view.id });
+    for (const c of (pen === "hidden" && covered?.get(i)) || [g.curve.subarray(6 * i, 6 * i + 6)]) {
+      if (c[0] === 0) out.push({ k: "line", a: [X(c[1]), Y(c[2])], b: [X(c[3]), Y(c[4])], pen, view: view.id });
+      else if (c[0] === 1) out.push({ k: "arc", c: [X(c[1]), Y(c[2])], r: c[3] * s, a0: c[4], a1: c[5], pen, view: view.id });
+      else {
+        const pts: number[] = [];
+        for (let p = from; p < end; p++) pts.push(X(g.pts[2 * p]), Y(g.pts[2 * p + 1]));
+        out.push({ k: "poly", pts, pen, view: view.id });
+      }
     }
   }
 }

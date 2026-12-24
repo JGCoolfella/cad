@@ -240,6 +240,30 @@ describe("display list", () => {
     expect(pens("shadedWithEdges", "visible")).toEqual(["visible", "tangent", "visible"]);
     expect(pens("wireframe", "removed")).toEqual(["visible", "visible", "visible"]);
   });
+
+  it("draws hidden lines only where no other line is", () => {
+    // A visible line and half circle; hidden: the same line, a longer one, the whole circle.
+    const over: ViewGeometry = {
+      ...g,
+      kind: new Uint32Array([4 | 8, 4 | 8, 8, 8, 8]),
+      ends: new Uint32Array([2, 4, 6, 8, 10]),
+      curve: new Float64Array([0, 5, 0, 15, 0, 0, 1, 10, 5, 2, 0, Math.PI, 0, 15, 0, 5, 0, 0, 0, 0, 0, 20, 0, 0, 1, 10, 5, 2, 0, 2 * Math.PI]),
+      pts: new Float64Array(20),
+    };
+    const drawn = (style: "hiddenLinesVisible" | "wireframe") => {
+      const out: Prim[] = [];
+      viewPrims(sheet, view, over, { style, tangent: "visible" }, out);
+      return out;
+    };
+    expect(drawn("hiddenLinesVisible")).toEqual([
+      { k: "line", a: [90, 90], b: [110, 90], pen: "visible", view: "v1" },
+      { k: "arc", c: [100, 100], r: 4, a0: 0, a1: Math.PI, pen: "visible", view: "v1" },
+      { k: "line", a: [80, 90], b: [90, 90], pen: "hidden", view: "v1" },
+      { k: "line", a: [110, 90], b: [120, 90], pen: "hidden", view: "v1" },
+      { k: "arc", c: [100, 100], r: 4, a0: Math.PI, a1: 2 * Math.PI, pen: "hidden", view: "v1" },
+    ]);
+    expect(drawn("wireframe")).toHaveLength(5);
+  });
 });
 
 describe("the drawing session", () => {
