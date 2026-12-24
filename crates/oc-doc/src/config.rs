@@ -176,9 +176,14 @@ pub fn split_key(key: &str) -> Option<(&str, Vec<&str>)> {
     (!id.is_empty() && parts.iter().all(|p| !p.is_empty())).then_some((id, parts))
 }
 
-/// The number at `path` in `v`.
+/// The number at `path` in `v`; items of a list are addressed by index (`radii.0`).
 pub fn get_path(v: &Value, path: &[&str]) -> Option<f64> {
-    path.iter().try_fold(v, |o, k| o.get(*k))?.as_f64()
+    path.iter()
+        .try_fold(v, |o, k| match o {
+            Value::Array(list) => list.get(k.parse::<usize>().ok()?),
+            _ => o.get(*k),
+        })?
+        .as_f64()
 }
 
 /// Sets the number at `path` in `v` (its parents must exist). Returns whether it did.
@@ -186,17 +191,26 @@ pub fn set_path(v: &mut Value, path: &[&str], x: f64) -> bool {
     let Some((last, parents)) = path.split_last() else { return false };
     let mut o = v;
     for k in parents {
-        match o.get_mut(*k) {
+        let next = match o {
+            Value::Array(list) => k.parse::<usize>().ok().and_then(|i| list.get_mut(i)),
+            _ => o.get_mut(*k),
+        };
+        match next {
             Some(next) => o = next,
             None => return false,
         }
     }
-    match o.as_object_mut() {
-        Some(m) if m.contains_key(*last) => {
-            m.insert((*last).into(), serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number));
+    let slot = match o {
+        Value::Array(list) => last.parse::<usize>().ok().and_then(|i| list.get_mut(i)),
+        Value::Object(m) => m.get_mut(*last),
+        _ => None,
+    };
+    match slot {
+        Some(slot) => {
+            *slot = serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number);
             true
         }
-        _ => false,
+        None => false,
     }
 }
 
@@ -489,5 +503,11 @@ mod tests {
         assert!(!set_path(&mut v, &["end2", "depth"], 1.0));
         assert!(!set_path(&mut v, &["end1", "draft"], 1.0));
         assert_eq!(get_path(&v, &["radius"]), Some(2.0));
+        // Items of a list, by index: the radii of a multi radius fillet, a shell's thicknesses.
+        let mut v = json!({ "radii": [null, 3.0], "thicknesses": [{ "thickness": 4.0 }] });
+        assert_eq!(get_path(&v, &["radii", "1"]), Some(3.0));
+        assert!(set_path(&mut v, &["radii", "1"], 5.0) && set_path(&mut v, &["thicknesses", "0", "thickness"], 6.0));
+        assert!(!set_path(&mut v, &["radii", "2"], 1.0) && !set_path(&mut v, &["thicknesses", "x", "thickness"], 1.0));
+        assert_eq!(v, json!({ "radii": [null, 5.0], "thicknesses": [{ "thickness": 6.0 }] }));
     }
 }

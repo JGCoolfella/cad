@@ -22,6 +22,7 @@ import { STD_FRAMES, frameForPlane, frameToWorld, worldToFrame } from "../core/m
 import { sketchesOf } from "../core/features";
 import { formatLength } from "../core/units";
 import { featureParams } from "../core/featureParams";
+import { callouts, isDressupPM } from "../app/dressup";
 import { ViewCamera } from "./camera";
 import { ViewSelector, type Facet } from "./viewSelector";
 import { autoExtents, buildPlane, planeHandles, type Extents, type PlaneStyle } from "./planes";
@@ -1004,6 +1005,36 @@ export class Viewport {
     });
   }
 
+  /** Radii of a variable size fillet and distances of a vertex chamfer, where they apply. */
+  private drawPmCallouts(ctx: CanvasRenderingContext2D) {
+    const app = this.app;
+    if (!isDressupPM(app.pm)) return;
+    const u = app.doc.units;
+    ctx.font = "11px Segoe UI, sans-serif";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    for (const c of callouts(app.pm, this.currentMesh, app.pmRow, (v) => formatLength(v, u))) {
+      const [x, y] = this.cam.project(new THREE.Vector3(...c.p));
+      const w = ctx.measureText(c.text).width + 8;
+      const bx = x + 14, by = y - 26;
+      ctx.strokeStyle = "#555";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(bx, by + 8);
+      ctx.stroke();
+      ctx.fillStyle = "#d000d0";
+      ctx.beginPath();
+      ctx.arc(x, y, 3, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.fillStyle = c.current ? "#cfe3ff" : "#ffffff";
+      ctx.fillRect(bx, by, w, 16);
+      ctx.strokeRect(bx + 0.5, by + 0.5, w, 16);
+      ctx.fillStyle = "#222";
+      ctx.fillText(c.text, bx + 4, by + 8.5);
+    }
+  }
+
   /** Sketch used by the open extrude/revolve PropertyManager. */
   private pmSketchId(): string | null {
     const pm = this.app.pm;
@@ -1037,6 +1068,7 @@ export class Viewport {
       if (m.skipped) ctx.stroke();
       else ctx.fill();
     }
+    this.drawPmCallouts(ctx);
     const id = this.pmSketchId();
     const f = id ? this.app.featureById(id) : null;
     const frame = id ? this.app.result?.frames[id] : null;
@@ -1269,9 +1301,10 @@ export class Viewport {
         if (!best[type] || d < best[type].d) best[type] = { d, idx };
       }
     const sel = this.app.pm?.kind;
-    const wantEdgesOnly = sel === "chamfer";
+    const wantEdgesOnly = sel === "chamfer" && this.app.pickOnly() === "edge";
     // Selection filters: only the filtered entity types can be picked (with a larger window).
-    const f = this.app.filterOn && this.app.selFilter.size ? this.app.selFilter : null;
+    const only = this.app.pickOnly();
+    const f: Set<string> | null = this.app.filterOn && this.app.selFilter.size ? this.app.selFilter : only && !wantEdgesOnly ? new Set([only]) : null;
     const ok = (k: "face" | "edge" | "vertex" | "plane" | "sketch" | "ref") => !f || f.has(k);
     const w = f ? 2 : 1;
     if (ok("vertex") && best[T_VERTEX] && best[T_VERTEX].d <= 5 * w && !wantEdgesOnly) return { kind: "vertex", id: best[T_VERTEX].idx };
@@ -1305,8 +1338,10 @@ export class Viewport {
   private nativePick(e: MouseEvent, need: Omit<PickOptions, "x" | "y" | "filter">): Promise<NativeHit> {
     const p = this.info(e);
     const app = this.app;
-    const only = app.filterOn && app.selFilter.size ? [...app.selFilter] : null;
-    return this.native!.pick(this.cam, this.host, { x: p.sx, y: p.sy, filter: { only, edgesOnly: app.pm?.kind === "chamfer" }, ...need });
+    const takes = app.pickOnly();
+    const edgesOnly = app.pm?.kind === "chamfer" && takes === "edge";
+    const only = app.filterOn && app.selFilter.size ? [...app.selFilter] : takes && !edgesOnly ? [takes] : null;
+    return this.native!.pick(this.cam, this.host, { x: p.sx, y: p.sy, filter: { only, edgesOnly }, ...need });
   }
 
   /**
@@ -2255,8 +2290,7 @@ export class Viewport {
   }
 
   private selectionCollectingPM() {
-    const k = this.app.pm?.kind;
-    return k === "fillet" || k === "chamfer" || this.app.isFieldPM() || this.app.measureOpen;
+    return this.app.isFieldPM() || this.app.measureOpen;
   }
 
   /** Apply PropertyManager selection filters (e.g. fillet wants edges/faces). */
@@ -2266,8 +2300,7 @@ export class Viewport {
     // Other components while editing a part in context (G1d): selectable to sketch on one
     // of their faces, or picked by Convert Entities; nothing else takes them.
     if (isContextItem(hit)) return !this.app.pm && !this.app.sketch ? hit : null;
-    if (k === "fillet" && hit.kind !== "edge" && hit.kind !== "face") return null;
-    if (k === "chamfer" && hit.kind !== "edge") return null;
+    if (!this.app.pmTakes(hit)) return null;
     if ((k === "extrude" || k === "revolve") && hit.kind === "origin") return null;
     return hit;
   }

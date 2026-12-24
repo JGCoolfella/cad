@@ -3,6 +3,7 @@
  * command id here, so behaviour is defined once.
  */
 import type { App } from "../app/app";
+import { isDressupPM } from "../app/dressup";
 import type { Viewport } from "../render/viewport";
 import type { SketchTool } from "../sketch/editor";
 import type { RelationType } from "../core/types";
@@ -288,6 +289,7 @@ export const COMMANDS: Command[] = [
     run: (c) => {
       if (c.app.drw) return inDrw(c) ? c.app.drw.deleteViews(c.app.drw.selected) : undefined;
       if (c.app.sketch) return c.app.editor?.deleteSelection();
+      if (isDressupPM(c.app.pm)) return c.app.removePmRow();
       const id = c.app.selectedFeatureId();
       if (id) c.ui.confirmDelete(id);
     },

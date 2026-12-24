@@ -163,9 +163,12 @@ pub enum Want {
     Error,
 }
 
+/// Name, expected result and operation of one torture case.
+pub type Case<'a> = (&'a str, Want, Box<dyn Fn(&OcctKernel) -> KResult<Op<Body>>>);
+
 /// Run every case twice: the wanted outcome, all faces tracked, the same result both times.
 /// Reports all failing cases together; `M5_TIMES=1` prints each result with its time.
-pub fn torture(cases: Vec<(&str, Want, Box<dyn Fn(&OcctKernel) -> KResult<Op<Body>>>)>) {
+pub fn torture(cases: Vec<Case>) {
     let k = kernel();
     let mut bad = vec![];
     for (name, want, run) in cases {

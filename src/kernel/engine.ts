@@ -319,6 +319,7 @@ function applyFeature(f: Feature, st: StepState, features: Feature[]) {
       return revolve(f, st, features);
     case "fillet":
     case "chamfer": {
+      refuseNewTypes(f);
       st.dress[f.id] = [applyDressup({ f, edges: f.edges, faces: f.type === "fillet" ? f.faces : [] }, st)];
       return;
     }
@@ -397,6 +398,7 @@ function applyFeature(f: Feature, st: StepState, features: Feature[]) {
     }
     case "shell": {
       if (!st.shape) throw new Error("There is no body to shell");
+      if (f.thicknesses?.length) throw new Error(`Shells with several wall thicknesses ${NEEDS_NATIVE}`);
       const faces = f.faces.map((sig) => findFace(st.shape!, sig)).filter((x): x is Face => !!x);
       const t = f.outward ? -f.thickness : f.thickness;
       if (!faces.length) throw new Error("Select at least one face to remove");
@@ -478,6 +480,19 @@ function seedAnchor(id: string, st: StepState): Vec3 | null {
   }
   const e = st.dress[id]?.[0]?.edges[0];
   return e ? e.mid : null;
+}
+
+const NEEDS_NATIVE = "cannot be built by this version of the app";
+
+/** Fillet and chamfer types only the native engine builds (M5): say so instead of building something else. */
+function refuseNewTypes(f: FilletFeature | ChamferFeature) {
+  if (f.type === "fillet") {
+    if (f.filletType) throw new Error(`${f.filletType === "face" ? "Face" : "Full round"} fillets ${NEEDS_NATIVE}`);
+    if (f.radii?.some((r) => r !== null)) throw new Error(`Multi radius fillets ${NEEDS_NATIVE}`);
+    if (f.variable?.some((r) => r !== null)) throw new Error(`Variable size fillets with radii per edge ${NEEDS_NATIVE}`);
+  } else if (f.chamferType === "vertex" || f.chamferType === "offsetFace" || f.chamferType === "faceFace") {
+    throw new Error(`${{ vertex: "Vertex", offsetFace: "Offset Face", faceFace: "Face Face" }[f.chamferType]} chamfers ${NEEDS_NATIVE}`);
+  }
 }
 
 /**

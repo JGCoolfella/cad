@@ -1,12 +1,12 @@
 /**
- * Linear Pattern, Circular Pattern, Mirror and Shell PropertyManagers. Selection boxes
+ * Linear Pattern, Circular Pattern, Mirror, Sweep, Loft, Hole, Draft and Rib PropertyManagers. Selection boxes
  * work as in SOLIDWORKS: click a box to make it active (highlighted), then pick in the
  * graphics area or the FeatureManager tree.
  */
 import type { ReactNode } from "react";
 import type { App, PMState } from "../app/app";
 import type { GeomRef, Id, PatternDirection } from "../core/types";
-import { Group, NumField, useValueBoxKeys } from "./pmWidgets";
+import { Group, IntField, NumField } from "./pmWidgets";
 import { Icon } from "./icons";
 import { refName } from "./refs";
 import { HOLE_FASTENER, HOLE_TYPE_LABEL, ISO_SIZES, holeDims, type HoleType } from "../core/holes";
@@ -34,27 +34,6 @@ function Box({ app, field, icon, children, hint }: { app: App; field: string; ic
 
 function Seeds({ app, ids }: { app: App; ids: Id[] }) {
   return ids.length ? <>{ids.map((id) => <div key={id}>{app.featureById(id)?.name ?? id}</div>)}</> : null;
-}
-
-function IntField({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
-  // Values apply as typed; Enter still takes two presses to reach OK, as in every value box.
-  const keys = useValueBoxKeys(() => {});
-  return (
-    <div className="numfield" title={label}>
-      <span className="nf-label">{label}</span>
-      <input
-        type="number"
-        min={1}
-        step={1}
-        value={value}
-        onChange={(e) => {
-          keys.reset();
-          onChange(Math.max(1, Math.round(Number(e.target.value) || 1)));
-        }}
-        {...keys.events}
-      />
-    </div>
-  );
 }
 
 /**
@@ -431,24 +410,6 @@ export function patternPM(app: App, pm: PMState): { title: string; icon: string;
               </Box>
             </Group>
           </>
-        ),
-      };
-    }
-    case "shell": {
-      const f = pm.feature;
-      return {
-        title: "Shell",
-        icon: "shell",
-        body: (
-          <Group title="Parameters">
-            <NumField label="Thickness" value={f.thickness} app={app} onChange={(v) => ((f.thickness = Math.max(1e-3, v)), touch())} />
-            <Box app={app} field="faces" icon="shell" hint="Faces to Remove">
-              {f.faces.length ? f.faces.map((_, i) => <div key={i}>Face&lt;{i + 1}&gt;</div>) : null}
-            </Box>
-            <label className="chk">
-              <input type="checkbox" checked={f.outward} onChange={(e) => ((f.outward = e.target.checked), touch())} /> Shell outward
-            </label>
-          </Group>
         ),
       };
     }
