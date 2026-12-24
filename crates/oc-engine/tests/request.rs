@@ -124,7 +124,7 @@ fn a_session_per_document() {
     for (s, p) in [(1, &a), (2, &b)] {
         docs.push(json(&mut e, "asm_open", json!({ "session": s, "path": p }))["doc"].clone());
     }
-    let mut build = |e: &mut oc_engine::engine::Engine, s: u32, base: Value| {
+    let build = |e: &mut oc_engine::engine::Engine, s: u32, base: Value| {
         let (d, p) = if s == 1 { (&docs[0], &a) } else { (&docs[1], &b) };
         header(&bytes(e, "asm_build", json!({ "session": s, "doc": d, "path": p, "lightweight": true, "quality": 3, "overrides": {}, "base": base })))
     };

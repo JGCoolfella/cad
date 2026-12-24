@@ -737,7 +737,11 @@ const subSaved = await inv("asm_open", { path: `${G}/sub.ocasm` });
 check("G1b sub: saved", subSaved.doc.instances.length === 2);
 b = await T.build();
 
-// 5h. Mass Properties of the assembly: each part at its placement.
+// 5h. Mass Properties of the assembly: each part at its placement. The return left the
+// sub-assembly selected (M1), which would make it Mass Properties' only item.
+const selectedIds = () => a.selection.map((s) => s.id).join();
+check("M1: Return to Assembly selected the component", selectedIds() === "i2", a.selection);
+a.clearSelection();
 [...document.querySelectorAll(".cm-tab")].find((t) => t.textContent === "Evaluate")?.click();
 await wait(100);
 cmdBtn("Mass Properties")?.click();
@@ -869,6 +873,9 @@ C6.doc.mates = C6.doc.mates.filter((m) => !m.refs.some((r) => r.occurrence[0] ==
 C6.doc.instances.find((i) => i.id === "i3").transform = { position: [30, 15, 8], rotation: [1, 0, 0, 0] };
 b = await C6.build();
 b = await built();
+// Nothing selected: the whole assembly (the return left the plate selected, M1).
+check("M1: the plate returned from is selected", selectedIds() === "i1", a.selection);
+a.clearSelection();
 cmdBtn("Interference Detection")?.click();
 await wait(150);
 await calculate();
