@@ -423,7 +423,11 @@ impl<K: Kernel + Clone + Send> Assembler<K> {
                     if let Some(w) = warning {
                         out.components[ci].warning.get_or_insert(w);
                     }
-                    let h = self.ensure_part(configured, h, opts);
+                    if first && self.cache.manifest.components.get(cid.as_str()).is_some_and(|saved| *saved != h) {
+                        self.cache.strayed.insert(cid.to_string());
+                    }
+                    let light = opts.lightweight && !self.cache.edited && !self.cache.strayed.contains(cid.as_str());
+                    let h = self.ensure_part(configured, h, &Options { lightweight: light, ..opts.clone() });
                     if first {
                         out.components[ci].part = Some(h.clone());
                     }

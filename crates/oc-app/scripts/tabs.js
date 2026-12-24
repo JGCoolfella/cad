@@ -301,7 +301,7 @@ try {
   el("[data-save-modified-dontsave]").click();
   await wait(60);
   await idle();
-  check("close: Don't Save gives the edit up in the assembly too", !tab("plate") && front() === "pins" && near(moved(), 0), moved());
+  check("close: Don't Save gives the edit up in the assembly too", !tab("plate") && front() === "pins" && near(moved(), 0), { moved: moved(), labels: labels(), front: front(), gen: S.built.gen, clock: docs.clock, builtAt: docs.front.builtAt, memory: Object.keys(docs.memory), untabbed: docs.untabbed.map((d) => [d.title, d.modified]), files: S.files, message: a.message?.text });
   await a.openComponent(plateId);
   await idle();
   check("reopened from the file", a.doc.features.find((f) => f.id === "f2").end1.depth === depth && !docs.active.modified);

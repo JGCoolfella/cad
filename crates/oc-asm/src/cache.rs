@@ -24,7 +24,7 @@
 //! what an older one made. [`CACHE_VERSION`] still changes with the layout. The native blob is not canonical (OCCT writes shared locations in memory
 //! order), so two saves of the same assembly may differ in these entries (owner decision
 //! 2026-11-20); everything else is written deterministically.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use oc_doc::container::{content_hash, Container};
@@ -138,7 +138,17 @@ pub struct Cache {
     pub meshes: HashMap<String, Arc<RenderMesh>>,
     /// B-rep entries by part hash, as stored (decoded when a part is resolved).
     pub breps: HashMap<String, Arc<Vec<u8>>>,
+    /// Components built with another part than the file was saved with (M1). The document's
+    /// mates hold geometry found on that part since, so these are no longer lightweight, not
+    /// even with the part of the file again.
+    pub strayed: HashSet<String>,
+    /// The document is not the file's ([`EDITED`]): none of its components is lightweight.
+    pub edited: bool,
 }
+
+/// An entry in a container held in memory whose document has unsaved changes, so its mates'
+/// geometry may not be that of the cached parts. Never written to a file.
+pub const EDITED: &str = "edited";
 
 impl Cache {
     /// Reads the caches of a container. Caches written by another cache version, or damaged
@@ -150,7 +160,7 @@ impl Cache {
         }
         let meshes = m.parts.keys().filter_map(|h| c.get(&mesh_entry(h)).and_then(|b| RenderMesh::from_bytes(b).ok()).map(|mesh| (h.clone(), Arc::new(mesh)))).collect();
         let breps = m.parts.keys().filter_map(|h| c.get(&brep_entry(h)).map(|b| (h.clone(), Arc::new(b.to_vec())))).collect();
-        Cache { manifest: m, meshes, breps }
+        Cache { manifest: m, meshes, breps, strayed: HashSet::new(), edited: c.get(EDITED).is_some() }
     }
 }
 

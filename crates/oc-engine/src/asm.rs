@@ -52,6 +52,7 @@ impl Overlay {
                 // A sub-assembly: its document in its container (keeping the caches on disk).
                 let mut c = Disk.read(p).and_then(|b| Container::from_bytes(&b).ok()).unwrap_or_default();
                 c.insert(oc_doc::container::DOCUMENT_ENTRY, text.as_bytes().to_vec());
+                c.insert(oc_asm::cache::EDITED, vec![]);
                 c.to_bytes()
             } else {
                 text.as_bytes().to_vec()

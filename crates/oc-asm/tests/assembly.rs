@@ -173,6 +173,34 @@ fn lightweight_open_uses_the_caches() {
     assert!(b.mates.iter().all(|m| m.status == MateStatus::Ok), "lightweight mates use their stored geometry");
 }
 
+/// A lightweight part's mates use the geometry stored with them. That is an edited part's once
+/// an edit was built (its heals are in the document), so the part as it was when the file was
+/// saved is resolved again when the edit is given up, also when it is no longer in memory (M1:
+/// closing the part's tab without saving).
+#[test]
+fn a_discarded_edit_does_not_leave_its_geometry_behind() {
+    let c = Container::from_bytes(&std::fs::read(corpus_dir().join("bracket-pins.ocasm")).unwrap()).unwrap();
+    let mut doc = load_assembly(c.document().unwrap()).unwrap().doc;
+    let saved = memory(|_, _| {});
+    let edited = memory(|n, v| {
+        if n == "plate" {
+            v["features"][1]["end1"]["depth"] = 10.into();
+        }
+    });
+    let mut a = assembler();
+    a.set_cache(Cache::read(&c));
+    let mut heights = vec![];
+    for files in [&saved, &edited, &saved] {
+        let b = a.build(&doc, Path::new("/w/asm"), files, &opts(true));
+        assert!(b.mates.iter().all(|m| m.status == MateStatus::Ok));
+        oc_asm::apply_heals(&mut doc, &b.heals);
+        oc_asm::apply_placements(&mut doc, &b);
+        heights.push(b.instances[1].transform.position[2]);
+        a.parts.clear();
+    }
+    assert!((heights[1] - heights[0] - 2.0).abs() < 1e-9 && (heights[2] - heights[0]).abs() < 1e-9, "{heights:?}");
+}
+
 #[test]
 fn assembly_files_round_trip() {
     let bytes = std::fs::read(corpus_dir().join("bracket-pins.ocasm")).unwrap();
