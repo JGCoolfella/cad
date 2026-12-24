@@ -6592,12 +6592,18 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
     - Site checked live after the deploy: its files equal the build; a part with two fillet
       radii and a shell, a drawing with the View Palette.
     - **GitHub Actions does run,** which these notes denied. The block of 13 November had ended
-      by 0.5.0 (16 November). For every release from 0.5.0 to 0.11.0 the Release workflow built
+      by 0.5.0 (16 November). For every release from 0.5.0 to 0.12.0 the Release workflow built
       the installer again from the tag and, 45 to 70 minutes later, replaced the one tested
-      here: same source, but `test:native:install` never ran on the published files. The same
-      will happen to 0.12.0. **Question to the owner:** keep the tested installer (the workflow
-      then leaves one that is already there), or publish GitHub's build and test that.
-    - The Engine workflow has failed on every push to `main` since 19 November at least. Today
-      it stops at clippy on Windows, Linux and macOS (Intel): `needless_range_loop` in
-      `crates/oc-mate/src/groups.rs:54`, which Rust 1.100 reports and 1.99.1 (here) does not, so
-      its tests never start. For macOS on Arm GitHub had no machine free.
+      here: same source, but `test:native:install` never ran on the published files. **Owner,
+      2026-12-25: keep the tested installer.** The 0.12.0 release has it back (SHA-256
+      `e4245b53…`), and the workflow now uploads only what a release lacks. The releases up to
+      0.11.0 keep GitHub's builds.
+    - The Engine workflow had failed on every push to `main` since 19 November at least. Three
+      causes, corrected 2026-12-25:
+      - Clippy 1.100 (the runners; 1.99.1 here) applies `needless_range_loop` to fields as well:
+        one loop in the workspace, `crates/oc-mate/src/groups.rs`.
+      - Linux: `oc-app` needs GTK and WebKitGTK. Its job now leaves out that crate, since the
+        Linux desktop is deferred (section 1).
+      - macOS: `webview_watch.rs` has code that only Windows uses. Checked here by compiling
+        `oc-app` with its Windows parts switched off: the same errors before, none after.
+      - Clippy no longer keeps the tests from running, and one run lists everything that fails.

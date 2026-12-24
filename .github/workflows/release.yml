@@ -1,7 +1,9 @@
 name: Release
 
-# Builds the installers and attaches them to a GitHub release. Runs when a version tag
-# (v1.2.3) is pushed, or by hand.
+# Builds the installer of a version tag (v1.2.3), when the tag is pushed or by hand, and
+# adds to its GitHub release what is missing there. Releases are made and tested locally
+# (CLAUDE.md, "Release"): the tested installer on the release stays (owner, 2026-12-25), and
+# this build then only shows that the tag also builds on a clean machine.
 #
 # - Windows: the native desktop app (crates/oc-app, Tauri + the Rust engine on a shared
 #   OCCT 8.0.1), as an NSIS installer: `npm run dist:native:win` →
@@ -13,8 +15,6 @@ name: Release
 #
 # Each build job uploads its installer straight to the release (no workflow artifacts),
 # so it doesn't depend on the account's Actions artifact storage quota.
-#
-# While Actions is unavailable, releases are made locally (CLAUDE.md, "Release").
 on:
   push:
     tags: ["v*"]
@@ -102,12 +102,26 @@ jobs:
           rm -f /usr/bin/link.exe
           export OCCT_SHARED_DIR="$GITHUB_WORKSPACE/oi-shared"
           npm run dist:native:win
-      - name: Upload to the release
+      # Never replaces a file: to publish this build instead of the installer on the release,
+      # delete that one there and run the workflow by hand.
+      - name: Upload what the release lacks
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -la release
-          gh release upload "$TAG" release/OpenCAD-*-win-x64-setup.exe --clobber
-          curl -fsSL -o "occt-${OCCT_VERSION}-source.tar.gz" "https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/${OCCT_TAG}.tar.gz"
-          gh release upload "$TAG" "occt-${OCCT_VERSION}-source.tar.gz" --clobber
+          published=$(gh release view "$TAG" --json assets --jq '.assets[].name' | tr -d '\r')
+          has() { grep -qxF -- "$1" <<< "$published"; }
+          installer=$(ls release/OpenCAD-*-win-x64-setup.exe)
+          sha256sum "$installer"
+          if has "$(basename "$installer")"; then
+            echo "$(basename "$installer") is on the release already: kept."
+          else
+            gh release upload "$TAG" "$installer"
+          fi
+          occt="occt-${OCCT_VERSION}-source.tar.gz"
+          if has "$occt"; then
+            echo "$occt is on the release already: kept."
+          else
+            curl -fsSL -o "$occt" "https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/${OCCT_TAG}.tar.gz"
+            gh release upload "$TAG" "$occt"
+          fi
 
