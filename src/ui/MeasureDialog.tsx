@@ -4,6 +4,7 @@
  * (`src/app/measureTool.ts`), every button a `measure.*` command.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { App } from "../app/app";
 import { lineText, MEASURE_UNITS, type ArcCondition, type MeasureUnit } from "../app/measure";
 import { CMD, runCommand, type Ctx } from "../commands/commands";
@@ -177,8 +178,7 @@ export function MeasureDialog({ app, ctx }: { app: App; ctx: Ctx }) {
           {note && <div className="muted">{note}</div>}
         </div>
       </FloatingPanel>
-      {m.dialog === "units" && <UnitsDialog app={app} />}
-      {m.dialog === "history" && <HistoryDialog app={app} />}
+      {m.dialog && createPortal(m.dialog === "units" ? <UnitsDialog app={app} /> : <HistoryDialog app={app} />, document.body)}
     </>
   );
 }

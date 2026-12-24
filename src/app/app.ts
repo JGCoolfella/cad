@@ -1857,6 +1857,8 @@ export class App {
     if (on) this.measure.start();
     else this.measure.stop();
   }
+  /** Evaluate > Mass Properties is open (it stays open while the user works, H1b). */
+  massPropsOpen = false;
   /** What Measure says in an assembly (the check scripts read it). */
   get asmMeasure() {
     return this.asm ? this.measure.reply : null;

@@ -478,8 +478,8 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   (`placed_body`; entities found on them by geometry, since the kernel may renumber a
   transformed body). Interference Detection pre-screens pairs by world bounding boxes and
   computes the exact B-rep common of each candidate pair with its volume; the common
-  bodies are drawn with `BodyRole::Highlight`. Measure measures picked entities on the
-  placed bodies. Mass Properties (`oc_engine::mass::assembly`, H1a) integrates each
+  bodies are drawn with `BodyRole::Highlight`. Measure (`oc_engine::measure`, H1b) places each
+  measured entity and then runs the same code as for a part (below). Mass Properties (`oc_engine::mass::assembly`, H1a) integrates each
   distinct part once, applies its density and its own override, places each occurrence's
   `Inertial` and combines the included ones exactly.
   Dragging moves within the null space of the mate Jacobian (an explicit basis from the

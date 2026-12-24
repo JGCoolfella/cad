@@ -755,7 +755,7 @@ export const COMMANDS: Command[] = [
   { id: "measure.pin", label: "Keep Visible", icon: "pin", tip: "Keeps Measure open when Esc is pressed.", run: (c) => c.app.setOpt("measure.pin", !c.app.measure.pinned), checked: (c) => c.app.measure.pinned },
   { id: "measure.select", label: "Select", icon: "select", tip: "Selects without measuring, until the Measure dialog is clicked.", run: (c) => c.app.measure.suspend(), checked: (c) => !c.app.measure.active },
   { id: "measure.clear", label: "Clear Selections", run: (c) => c.app.measure.clear() },
-  { id: "eval.massProps", label: "Mass Properties", icon: "massProps", tip: "Displays the mass properties of the part or assembly: mass, centre of mass, moments and principal axes of inertia.", run: (c) => c.ui.showMassProps() },
+  { id: "eval.massProps", label: "Mass Properties", icon: "massProps", tip: "Displays the mass properties of the part or assembly: mass, centre of mass, moments and principal axes of inertia.", run: (c) => c.ui.showMassProps(), checked: (c) => c.app.massPropsOpen },
   // H1a audit: the plan's H1d and H1c.
   todo("eval.sectionProps", "Section Properties", "section", "Evaluates section properties for faces and sketches that lie in parallel planes."),
   todo("asm.clearance", "Clearance Verification", "intersect", "Checks the clearance between selected components."),

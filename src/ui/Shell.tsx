@@ -84,7 +84,7 @@ export function Shell({ app }: { app: App }) {
   const [vp, setVp] = useState<Viewport | null>(null);
   /** Nothing can draw (no WebGPU and no WebGL in this browser, W1f): the graphics area says so. */
   const [noGraphics, setNoGraphics] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<null | "options" | "mass" | "about" | "material" | "equations">(null);
+  const [dialog, setDialog] = useState<null | "options" | "about" | "material" | "equations">(null);
   const [optionsPage, setOptionsPage] = useState<string | undefined>(undefined);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [compProps, setCompProps] = useState<string | null>(null);
@@ -316,7 +316,10 @@ export function Shell({ app }: { app: App }) {
       },
       confirmDelete: (id) => setDeleteId(id),
       showOrientation: () => setOrient((o) => !o),
-      showMassProps: () => setDialog("mass"),
+      showMassProps: () => {
+        app.massPropsOpen = !app.massPropsOpen;
+        app.changed();
+      },
       showMaterial: () => setDialog("material"),
       showEquations: () => setDialog("equations"),
       showShortcutBar: () => setShortcutBar({ ...mouse.current }),
@@ -359,7 +362,7 @@ export function Shell({ app }: { app: App }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (dialog || deleteId || saveAsk) return;
+      if (dialog || deleteId || saveAsk || document.querySelector(".modal-bg")) return;
       const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
       if (e.key === " " && !typing && !app.drw) {
         e.preventDefault();
@@ -535,6 +538,7 @@ export function Shell({ app }: { app: App }) {
           )}
           {app.modify && (app.editor || app.modify.target) && <ModifyBox key={app.modify.dimId} app={app} />}
           {app.measureOpen && <MeasureDialog app={app} ctx={ctx} />}
+          {app.massPropsOpen && !drw && <MassPropsDialog key={app.asm ? "asm" : "part"} app={app} onClose={() => ui.showMassProps()} />}
           {app.asm?.isolated && (
             <div className="isolate-bar" data-isolate-bar="">
               <span>Isolate</span>
@@ -654,7 +658,6 @@ export function Shell({ app }: { app: App }) {
       {shortcutBar && <ShortcutBar x={shortcutBar.x} y={shortcutBar.y} ctx={ctx} onClose={() => setShortcutBar(null)} />}
       {dialog === "options" && <OptionsDialog app={app} vp={vp} initialPage={optionsPage} onClose={() => setDialog(null)} />}
       <TooltipLayer />
-      {dialog === "mass" && <MassPropsDialog app={app} onClose={() => setDialog(null)} />}
       {dialog === "material" && <MaterialDialog app={app} onClose={() => setDialog(null)} />}
       {dialog === "equations" && <EquationsDialog app={app} onClose={() => setDialog(null)} />}
       {dialog === "about" && <AboutDialog onClose={() => setDialog(null)} />}
