@@ -12,7 +12,7 @@ use std::f64::consts::PI;
 const Z: P3 = [0.0, 0.0, 1.0];
 
 fn fillet_all(k: &OcctKernel, b: &Body, edges: Vec<EdgeId>, r: Radius) -> KResult<Op<Body>> {
-    k.fillet(b, &edges.into_iter().map(|edge| FilletEdge { edge, radius: r }).collect::<Vec<_>>())
+    k.fillet(b, &edges.into_iter().map(|edge| FilletEdge { edge, radius: r.clone() }).collect::<Vec<_>>())
 }
 
 fn top_long_edges(k: &OcctKernel, b: &Body) -> Vec<EdgeId> {
@@ -39,7 +39,7 @@ fn fillet_ring(big: f64, r: f64) -> f64 {
 }
 
 fn shelled(k: &OcctKernel, b: &Body, open: FaceId, t: f64, outward: bool) -> KResult<Op<Body>> {
-    k.shell(b, &ShellSpec { open: vec![open], thickness: t, outward })
+    k.shell(b, &ShellSpec { open: vec![open], thickness: t, outward, special: vec![] })
 }
 
 fn top(k: &OcctKernel, b: &Body, z: f64) -> FaceId {
@@ -251,7 +251,7 @@ fn argument_errors() {
     let e = EdgeId(0);
     let away = (0..6).map(FaceId).find(|f| !t.edges[0].faces.contains(f)).unwrap();
     assert!(input(k.chamfer(&b, &[ChamferEdge { edge: e, size: ChamferSize::Distances { d1: 1.0, d2: 1.0, face: away } }])));
-    assert!(input(k.shell(&b, &ShellSpec { open: vec![FaceId(6)], thickness: 1.0, outward: false })));
+    assert!(input(k.shell(&b, &ShellSpec { open: vec![FaceId(6)], thickness: 1.0, outward: false, special: vec![] })));
     assert!(input(k.boolean(BooleanOp::Fuse, &b, &[])));
     let mut scale = Transform::IDENTITY;
     scale.m[0][0] = 2.0;

@@ -119,6 +119,7 @@ fn shell(k: &K) -> Body {
             open: vec![FaceId(top.unwrap() as u32)],
             thickness: 2.0,
             outward: false,
+            special: vec![],
         },
     )
     .unwrap()

@@ -82,7 +82,7 @@ fn shell<K: Kernel>(c: &Ctx<'_, K>, f: &ShellFeature) -> FResult<()> {
         return Err("Select at least one face to remove".into());
     }
     let open = c.find_faces(&f.faces, "faces to remove")?;
-    let spec = ShellSpec { open, thickness: f.thickness, outward: f.outward };
+    let spec = ShellSpec { open, thickness: f.thickness, outward: f.outward, special: vec![] };
     c.set_body(c.shell(&s, &spec)?);
     Ok(())
 }

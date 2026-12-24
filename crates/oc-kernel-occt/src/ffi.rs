@@ -179,9 +179,16 @@ pub mod bridge {
         fn loft(tol: &Tol, sections: &[WireIn], ruled: bool) -> Result<OpOut>;
 
         fn boolean(tol: &Tol, op: u8, target: &Body, tools: &BodyList) -> Result<OpOut>;
-        fn fillet(tol: &Tol, body: &Body, edges: &[u32], r1: &[f64], r2: &[f64]) -> Result<OpOut>;
+        /// `radii` holds (position, radius) pairs per edge, `ends[i]` the end of edge i's in
+        /// pairs. One pair: a constant radius; two: linear from the edge's start to its end.
+        fn fillet(tol: &Tol, body: &Body, edges: &[u32], ends: &[u32], radii: &[f64]) -> Result<OpOut>;
+        /// `chamfer`: `v` = distances on set a and set b, else `v[0]` the radius.
+        fn blend_faces(tol: &Tol, body: &Body, a: &[u32], b: &[u32], chamfer: bool, v: &[f64]) -> Result<OpOut>;
+        fn full_round(tol: &Tol, body: &Body, side1: &[u32], center: &[u32], side2: &[u32]) -> Result<OpOut>;
+        fn chamfer_vertex(tol: &Tol, body: &Body, vertex: u32, edges: &[u32], distances: &[f64]) -> Result<OpOut>;
         fn chamfer(tol: &Tol, body: &Body, edges: &[u32], kinds: &[u8], d1: &[f64], d2: &[f64], faces: &[u32]) -> Result<OpOut>;
-        fn shell(tol: &Tol, body: &Body, faces: &[u32], offset: f64) -> Result<OpOut>;
+        /// `special[i]` has thickness `thick[i]`.
+        fn shell(tol: &Tol, body: &Body, open: &[u32], thickness: f64, outward: bool, special: &[u32], thick: &[f64]) -> Result<OpOut>;
         fn draft(tol: &Tol, body: &Body, faces: &[u32], plane: &[f64], angle: f64) -> Result<OpOut>;
         fn offset(tol: &Tol, body: &Body, distance: f64) -> Result<OpOut>;
         fn transform(tol: &Tol, body: &Body, m: &[f64]) -> Result<OpOut>;

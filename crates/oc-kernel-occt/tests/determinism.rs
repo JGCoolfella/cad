@@ -34,7 +34,7 @@ fn script(k: &OcctKernel) -> Vec<(String, Topology, History)> {
     let outer = edges_where(&t, true, |m| near(m[2], 5.0) && (near(m[1], 0.0) || near(m[1], 60.0)));
     let b = keep("chamfer", &k.chamfer(&b, &outer.iter().map(|&edge| ChamferEdge { edge, size: ChamferSize::Equal(1.0) }).collect::<Vec<_>>()).unwrap());
     let bottom = face_where(&k.topology(&b).unwrap(), planar([0.0, 0.0, -1.0], 2, 0.0));
-    let b = keep("shell", &k.shell(&b, &ShellSpec { open: vec![bottom], thickness: 0.5, outward: false }).unwrap());
+    let b = keep("shell", &k.shell(&b, &ShellSpec { open: vec![bottom], thickness: 0.5, outward: false, special: vec![] }).unwrap());
     keep("mirror", &k.transform(&b, &Transform::mirror(Plane { origin: [0.0; 3], normal: [0.0, 0.0, 1.0] })).unwrap());
     let m = k.tessellate(&b, &MeshParams { linear: 0.05, angular: 0.3 }).unwrap();
     out.push(("mesh".into(), Topology { vertices: m.positions, ..Default::default() }, History::default()));
@@ -93,7 +93,7 @@ fn timings() {
     });
     let top = face_where(&t, planar([0.0, 0.0, 1.0], 2, 20.0));
     time("shell", 50, &|| {
-        k.shell(&holed, &ShellSpec { open: vec![top], thickness: 2.0, outward: false }).unwrap();
+        k.shell(&holed, &ShellSpec { open: vec![top], thickness: 2.0, outward: false, special: vec![] }).unwrap();
     });
     time("topology (7 faces)", 500, &|| {
         k.topology(&holed).unwrap();

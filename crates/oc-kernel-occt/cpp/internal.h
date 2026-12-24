@@ -20,7 +20,7 @@ using ShapeList = NCollection_List<TopoDS_Shape>;
 using ShapeListMap = NCollection_IndexedDataMap<TopoDS_Shape, ShapeList, TopTools_ShapeMapHasher>;
 
 // Throw a categorised error; the Rust side maps the category onto KernelError.
-// Categories: "input", "failed", "invalid", "empty", "io".
+// Categories: "input", "failed", "refused" (a sentence for the user), "invalid", "empty", "io".
 [[noreturn]] void fail(const char *category, const std::string &msg);
 
 inline gp_Pnt pnt(rust::Slice<const double> v, size_t i) { return gp_Pnt(v[i], v[i + 1], v[i + 2]); }

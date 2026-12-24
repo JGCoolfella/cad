@@ -155,7 +155,7 @@ fn shell_removes_open_faces() {
     let k = kernel();
     let b = block(&k, 40.0, 30.0, 20.0);
     let top = face_where(&k.topology(&b).unwrap(), planar(Z, 2, 20.0));
-    let op = k.shell(&b, &ShellSpec { open: vec![top], thickness: 2.0, outward: false }).unwrap();
+    let op = k.shell(&b, &ShellSpec { open: vec![top], thickness: 2.0, outward: false, special: vec![] }).unwrap();
     assert_tracked(&op);
     // OCCT reports the open face as modified into the rim: the thin frame left in its
     // plane. (Not "deleted": the rim is what remains of it.)
