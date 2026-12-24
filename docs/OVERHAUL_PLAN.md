@@ -493,7 +493,7 @@ The current app becomes the reference the new engine must match.
   split on 2026-12-24 (section 8, "H1 audit"): what exists is exact on the B-rep (OCCT
   `BRepGProp`, `BRepExtrema`, the exact common of interference pairs), but each dialog lacks
   much of SOLIDWORKS'. Too big for one session (L); split, in this order:
-  - [x] **H1a Mass Properties to parity** (M–L; done 2026-12-24, section 8) — part and assembly, both apps: inertia
+  - [x] **H1a Mass Properties to parity** (M–L; done 2026-12-24, section 8, merged 2026-12-24) — part and assembly, both apps: inertia
     tensor at the centre of mass and at the output coordinate system (positive or negative
     tensor notation), principal axes and moments, Report coordinate values relative to
     (the part's coordinate systems), Override Mass Properties (mass, centre of mass, moments
@@ -524,8 +524,8 @@ The current app becomes the reference the new engine must match.
   Order: H1a → H1b ∥ H1c (disjoint dialogs; both touch `commands.ts` and
   `oc_asm::evaluate` lightly) → H1d.
 - [ ] **H2 Drawings:** exact HLR on the kernel, views, dimensions. Designed 2026-12-24
-  (section 8); split into H2a–H2f, in this order: H2a → H2b → H2c → H2d, H2e after H2c
-  (it can run beside H2d), H2f last.
+  (section 8); split into H2a–H2g, in this order: H2a → H2b → H2c → H2d, H2e and H2g after
+  H2c (each can run beside H2d), H2f last (H2g added at the H2a review, owner 2026-12-24).
   Design:
   1. **Document.** `.ocdrw` is a zip container like `.ocasm` (`document.json`, format
      `opencad-drawing`, version 1, `oc-doc/src/drawing.rs`, migrations as the other
@@ -558,7 +558,7 @@ The current app becomes the reference the new engine must match.
      fallback, the sheet being 2D); greyed in Electron.
   6. **Output.** Print and PDF from the display list; DXF (R12/2000 entities) from it; no DWG
      (proprietary; LibreDWG is GPL; the ODA SDK needs a paid licence).
-  - [x] **H2a (L) A drawing of a part end to end.** Kernel HLR with tests and the corpus
+  - [x] **H2a (L) A drawing of a part end to end** — **done 2026-12-24 (section 8), merged.** — Kernel HLR with tests and the corpus
     golden (`corpus/drawings/hlr.json`: 17 parts × front, top, right, isometric; counts and
     lengths per class, bounds); the drawing document and `.ocdrw`; engine `drw_open`,
     `drw_views`, `drw_save`; Tauri commands and the browser's engine worker; File > New
@@ -579,8 +579,10 @@ The current app becomes the reference the new engine must match.
   - [ ] **H2c (L) Dimensions and annotations.** References by persistent names through HLR
     sources; Smart Dimension on views (linear, radial, diameter, angular), Model Items, Note,
     Center Mark, Centerline, dangling annotations when the model changes, Document
-    Properties > Drafting Standard dimension styles. Checks: dimension values against the
-    model, references surviving edits (the TNP corpus).
+    Properties > Drafting Standard dimension styles; dimension tolerances (bilateral,
+    symmetric, limit, fits) and Hole Callout (from the Hole Wizard's data; added at the H2a
+    review). Checks: dimension values against the model, references surviving edits (the TNP
+    corpus), callout text against the hole's parameters.
   - [ ] **H2d (L) More views.** Section View (with hatching), Detail View, Auxiliary View,
     Crop View, Break, Broken-out Section. Checks: section goldens on the corpus.
   - [ ] **H2e (M) Output.** File > Print (the browser's and the webview's print of the display
@@ -588,6 +590,12 @@ The current app becomes the reference the new engine must match.
     list; DXF read back.
   - [ ] **H2f (M) Tables and sheet format.** BOM, balloons and Auto Balloon, revision table,
     title block fields from custom properties, Edit Sheet Format.
+  - [ ] **H2g (M) Drafting symbols** (added at the H2a review, owner 2026-12-24): Datum
+    Feature and Datum Target symbols, Geometric Tolerance (feature control frames, attached
+    to dimensions, faces and edges by persistent names), Surface Finish; weld symbols with
+    weldments. What a part drawing needs to go to a machine shop. H6 (AP242 PMI) later
+    exports the same annotations. Checks: symbols against the drafting standard's layout,
+    references surviving edits.
 - [ ] **H3 FEA linear static** with CPU path, then optional CUDA/HIP solvers; validated
   against analytic and NAFEMS benchmarks.
 - [ ] **H4 Ray-traced rendering** (hardware RT via ray queries; OptiX/HIP RT optional).
@@ -5866,3 +5874,45 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20).
        fields from custom properties in H2f.
     7. *No DWG.* DXF in H2e covers exchange; DWG needs LibreDWG (GPLv3: linking it would put the
        app under the GPL) or the ODA SDK (paid membership). Recommended: no DWG.
+- 2026-12-24 **H1a and H2a: review and owner decisions.**
+  - **Review (2026-12-24),** both branches merged together on `review/h1a-h2a` (conflicts only
+    where both added lines side by side: `oc-kernel` and `oc-engine` module lists,
+    `web-check.mjs`' scenario table, the plan), re-run independently, one window at a time:
+    - Rust 348 passed, 0 failed, 18 ignored (`OC_RENDER_REQUIRE_GPU=1`); clippy clean.
+    - Typecheck, vitest 194/194, `npm run build`, `npm run build:web` (no `replicad*` or
+      `kernel.worker*` in `dist-web/assets`).
+    - `test:wasm` 279 passed, 0 failed; `test:web-engine` and `web:render-smoke` pass.
+    - Edge: `web:smoke`, `web:corpus` `corpusDiffs: []`, `web:picking`, `web:engine`,
+      `web:assembly`, `web:configurations`, `web:files`, `web:scale`, `web:massprops`,
+      `web:drawing`, `web:lod` 3/3. `web:relink` identical byte for byte.
+    - Firefox: smoke, corpus, picking, files and drawing (the three.js viewport).
+    - Desktop app: `--smoke` 7 faces, `--corpus` `corpusDiffs: []`, `picking.js`,
+      `configurations.js`, `assembly.js` 3/3, `scale.js`, `massprops.js`, `drawing.js`;
+      `lod.js` 4/5: the fifth failed "asm turn: a pick finds the pin as drawn", the known rare
+      flake (open since G2b), not touched by these packages. Electron `--smoke` 7 faces, no
+      errors.
+    - By hand in the browser build: Mass Properties of `corpus/holes.ocpart` (the principal
+      moments agree with the plate's closed form less its holes; the tensor at the output
+      frame equals the centre-of-mass tensor moved by the parallel axis theorem, positive
+      notation); Make Drawing from Part on it (A3, first angle, three aligned views, hidden
+      lines removed, the title block and projection symbol; no console errors). A 0.14 mm
+      circle at the M8 tapped hole's centre is right: its drill point (8 mm deep plus 2.04 mm
+      of 118° point) breaks through the 10 mm plate by 0.04 mm.
+    - `CLAUDE.md` lists the new scenarios (`native:`/`web:massprops`, `native:`/`web:drawing`).
+  - **Owner decisions (2026-12-24, "Merge and release", accepting the reviewer's
+    recommendations).**
+    - H1a: 1. the Accuracy Level stays greyed (the standard integration is exact here, the
+      adaptive one bounds only the volume); 2. an overridden mass scales moments of inertia
+      that are not overridden; 3. "(user-overridden)" stays until checked against SOLIDWORKS
+      (🔍); 4. overrides apply to All configurations until configuration-specific properties;
+      5. a sub-assembly's own override counts in its parent from H1c; 6. the custom density
+      applies to parts only; 7. the dialog becomes modeless in H1b.
+    - H2a: 1. the sheet is drawn on a Canvas 2D from the display list; 2. drawings are allowed
+      in the browser's three.js fallback; 3. Make Drawing from Part replaces the part in the
+      window until several documents can be open; 4. the default sheet and projection follow
+      the drafting standard until drawing templates (H2f); 5. New Drawing starts Standard 3
+      View until the View Palette (H2b); 6. the title block is OpenCAD's own; 7. no DWG.
+    - Added at the review: dimension tolerances and Hole Callout in H2c, and **H2g Drafting
+      symbols** (datums, feature control frames, surface finish) after H2c, so part drawings
+      can go to a machine shop.
+    - Released as 0.11.0.
