@@ -106,7 +106,7 @@ const DRW_TABS: Record<string, Item[]> = {
     { big: "ann.revisionCloud" },
     { big: "ann.tables" },
   ],
-  "Sheet Format": [{ big: "drw.editSheetFormat" }, { big: "drw.sheetProperties" }],
+  "Sheet Format": [{ big: "drw.editSheetFormat" }, { big: "drw.addSheet" }, { big: "drw.sheetProperties" }],
 };
 
 const QUICK = [["home", "file.new"], ["file.save", "edit.undo"], ["file.open", "edit.redo"], ["edit.rebuild", "tools.options"]];

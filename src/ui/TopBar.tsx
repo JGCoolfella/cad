@@ -39,6 +39,7 @@ const MENUS: { label: string; items: Entry[] }[] = [
     label: "Insert",
     items: [
       { label: "Drawing View", items: ["drw.standard3View", "drw.modelView", "drw.projectedView", "drw.auxiliaryView", "drw.sectionView", "drw.detailView", "drw.brokenView", "drw.breakoutSection", "drw.cropView", "drw.alternatePosition"] },
+      "drw.addSheet",
       { label: "Annotations", items: ["ann.note", "ann.balloon", "ann.autoBalloon", "ann.surfaceFinish", "ann.weldSymbol", "ann.holeCallout", "ann.gtol", "ann.datumFeature", "ann.datumTarget", "ann.centerMark", "ann.centerline", "ann.areaHatch", "ann.revisionCloud"] },
       { label: "Boss/Base", items: ["feat.extrude", "feat.revolve", "feat.swept", "feat.lofted", "feat.boundary"] },
       { label: "Cut", items: ["feat.cutExtrude", "feat.cutRevolve", "feat.sweptCut", "feat.loftedCut"] },

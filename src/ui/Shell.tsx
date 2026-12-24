@@ -31,6 +31,9 @@ import { FileDialogHost } from "./FileDialog";
 import { SheetView } from "../drawing/SheetView";
 import { DrawingTree } from "../drawing/DrawingTree";
 import { SheetFormatDialog, Standard3ViewPM } from "../drawing/DrawingPM";
+import { drawingPM } from "../drawing/ViewPM";
+import { ViewPalette } from "../drawing/ViewPalette";
+import { SheetTabs } from "../drawing/SheetTabs";
 import { DRAWINGS_NOTE, drawingsAvailable } from "../commands/commands";
 
 /** The native Open / Save As dialog (G1a: assemblies need real paths). Null when cancelled. */
@@ -189,8 +192,8 @@ export function Shell({ app }: { app: App }) {
         }),
       newDrawing: () => {
         if (!drawingsAvailable()) return app.flash(DRAWINGS_NOTE, "error");
-        // The part open now is offered to Standard 3 View (SOLIDWORKS lists the open documents).
-        const offer = !app.drw && !app.asm && app.filePath && !app.dirty ? app.filePath : undefined;
+        // The document open now is offered to Model View (SOLIDWORKS lists the open documents).
+        const offer = (app.drw || app.dirty ? undefined : app.asm ? app.asm.path : app.filePath) ?? undefined;
         ui.whenSaved(() => {
           app.sheetDialog = { mode: "new", offer };
           app.changed();
@@ -198,11 +201,13 @@ export function Shell({ app }: { app: App }) {
       },
       makeDrawing: async () => {
         if (!drawingsAvailable()) return app.flash(DRAWINGS_NOTE, "error");
-        if (app.drw || app.asm) return;
-        // The drawing refers to the part's file: an unsaved or modified part is saved first.
-        if ((!app.filePath || app.dirty) && !(await ui.saveFile(false))) return;
-        if (!app.filePath) return;
-        app.sheetDialog = { mode: "new", standard3: app.filePath };
+        if (app.drw) return;
+        // The drawing refers to the document's file: a new or modified one is saved first.
+        const file = () => (app.asm ? app.asm.path : app.filePath);
+        if ((!file() || app.dirty) && !(await ui.saveFile(false))) return;
+        const make = file();
+        if (!make) return;
+        app.sheetDialog = { mode: "new", make };
         app.changed();
       },
       insertComponent: async () => {
@@ -416,12 +421,13 @@ export function Shell({ app }: { app: App }) {
   // The ConfigurationManager tab (G1e) while no PropertyManager is open.
   const configTab = app.leftTab === "config" && !app.pm && !app.asm?.inPM && !sketchSel;
   const drw = app.drw;
+  // Make Drawing fills the View Palette: the Task Pane opens with it.
+  const paletteOf = drw?.palette ? drw : null;
+  useEffect(() => {
+    if (paletteOf) setTaskPane(true);
+  }, [paletteOf]);
   const leftContent = drw ? (
-    drw.pm ? (
-      <Standard3ViewPM app={app} session={drw} />
-    ) : (
-      <DrawingTree app={app} session={drw} />
-    )
+    (drawingPM(app, drw, <Standard3ViewPM app={app} session={drw} />) ?? <DrawingTree app={app} session={drw} />)
   ) : configTab ? (
     <ConfigurationManager
       app={app}
@@ -513,7 +519,7 @@ export function Shell({ app }: { app: App }) {
           }}
         >
           <div className="gl-host" ref={host} />
-          {drw && <SheetView app={app} session={drw} />}
+          {drw && <SheetView app={app} session={drw} ctx={ctx} />}
           {noGraphics && (
             <div className="no-graphics" role="alert">
               {noGraphics}
@@ -571,28 +577,30 @@ export function Shell({ app }: { app: App }) {
         </div>
         <div className={`taskpane ${taskPane ? "open" : ""}`}>
           <div className="tp-strip">
-            {["home", "open", "part", "appearance", "options"].map((n) => (
-              <button key={n} onClick={() => setTaskPane((t) => !t)} title="Task Pane">
+            {["home", "open", "part", ...(drw ? ["modelView"] : []), "appearance", "options"].map((n) => (
+              <button key={n} onClick={() => setTaskPane((t) => !t)} title={n === "modelView" ? "View Palette" : "Task Pane"} data-task-pane={n}>
                 <Icon name={n} size={16} />
               </button>
             ))}
           </div>
           {taskPane && (
             <div className="tp-body">
-              <div className="tp-title">Task Pane</div>
-              <p className="muted">Design Library, File Explorer, View Palette and Appearances are planned (see docs/ROADMAP.md).</p>
-              <button className="btn" onClick={() => ui.openFile()}>Open a part…</button>
+              {drw ? (
+                <ViewPalette app={app} session={drw} />
+              ) : (
+                <>
+                  <div className="tp-title">Task Pane</div>
+                  <p className="muted">Design Library, File Explorer and Appearances are planned (see docs/ROADMAP.md).</p>
+                  <button className="btn" onClick={() => ui.openFile()}>Open a part…</button>
+                </>
+              )}
             </div>
           )}
         </div>
       </div>
       <div className="bottomtabs">
         {drw ? (
-          drw.doc.sheets.map((sh) => (
-            <span key={sh.id} className={sh.id === drw.sheetId ? "on" : ""} data-sheet-tab={sh.name}>
-              {sh.name}
-            </span>
-          ))
+          <SheetTabs app={app} ctx={ctx} session={drw} />
         ) : (
           <>
             <span className="on">Model</span>

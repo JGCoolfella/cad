@@ -7,35 +7,46 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { App } from "../app/app";
 import type { Vec3 } from "../core/types";
-import { STANDARD, modelOf, orientationOf, projected, up, viewDir } from "./orient";
-import { autoScale, place3, STANDARD3 } from "./layout";
+import { isDiagonal, STANDARD, modelOf, orientationOf, projected, up, viewDir } from "./orient";
+import { autoScale, place3, sideAt, STANDARD3 } from "./layout";
 import { defaultSheet, drawingArea, formatPrims, scaleLabel, titleBlock } from "./sheets";
-import { viewBox, viewPrims, type Prim } from "./display";
-import type { DrawingDocument, Sheet, ViewGeometry } from "./types";
+import { scaleOf, viewBox, viewPrims, type Prim } from "./display";
+import type { DrawingDocument, Sheet, Side, ViewGeometry } from "./types";
 
 // `drw_views` answered from `answers`: per view id, a box and its pieces.
 const answers: Record<string, { bounds: [number, number, number, number] }> = {};
-const calls: { views: { id: string; dir: Vec3; x: Vec3 }[] }[] = [];
+type Args = { views: { id: string; dir: Vec3; x: Vec3; have?: string }[]; doc: DrawingDocument; update?: boolean };
+const calls: Args[] = [];
+/** The model's content: views whose `have` names it are confirmed. */
+let revision = "r1";
+let outdated = false;
 vi.mock("../native/tauri", () => ({
-  invoke: vi.fn(async (cmd: string, args: { views: { id: string; dir: Vec3; x: Vec3 }[] }) => {
+  invoke: vi.fn(async (cmd: string, args: Args) => {
     if (cmd !== "drw_views") throw new Error(`unexpected ${cmd}`);
     calls.push(args);
-    return packViews(args.views.map((v) => ({ id: v.id, bounds: answers[v.id]?.bounds ?? [0, 0, 20, 10] })));
+    const key = (v: { dir: Vec3; x: Vec3 }) => `${revision}:${JSON.stringify([v.dir, v.x])}`;
+    const models = Object.fromEntries(args.doc.models.map((m) => [m.id, { path: m.path, warning: null, errors: [], configs: ["Default", "Long"], box: [[0, 0, 0], [20, 10, 5]], outdated }]));
+    return packViews(
+      args.views.map((v) => ({ id: v.id, key: key(v), same: v.have === key(v), bounds: answers[v.id]?.bounds ?? [0, 0, 20, 10] })),
+      models,
+    );
   }),
 }));
 
 const { DrawingSession, newDrawing } = await import("./session");
+const { ghostOf, place } = await import("./insert");
 
 /** A `drw_views` reply (`OCR1`) whose views are each one visible line along the box's bottom. */
-function packViews(views: { id: string; bounds: [number, number, number, number] }[]): ArrayBuffer {
+function packViews(views: { id: string; key: string; same: boolean; bounds: [number, number, number, number] }[], models: object): ArrayBuffer {
   const arrays: number[][] = [];
   const out = views.map((v) => {
+    if (v.same) return { id: v.id, key: v.key, same: true };
     const at = (vals: number[], t: "u32" | "f64") => {
       arrays.push(vals);
       return { $t: t, k: arrays.length - 1 };
     };
     const [x0, y0, x1] = v.bounds;
-    return { id: v.id, n: 1, bounds: v.bounds, length: x1 - x0, kind: at([4 | (1 << 3)], "u32"), src: at([0], "u32"), item: at([0], "u32"), ends: at([2], "u32"), curve: at([0, x0, y0, x1, y0, 0], "f64"), pts: at([x0, y0, x1, y0], "f64") };
+    return { id: v.id, key: v.key, n: 1, bounds: v.bounds, length: x1 - x0, kind: at([4 | (1 << 3)], "u32"), src: at([0], "u32"), item: at([0], "u32"), ends: at([2], "u32"), curve: at([0, x0, y0, x1, y0, 0], "f64"), pts: at([x0, y0, x1, y0], "f64") };
   });
   // Lay the arrays out (f64 aligned to 8) and write the header.
   const parts: { bytes: Uint8Array; t: string }[] = [];
@@ -53,7 +64,7 @@ function packViews(views: { id: string; bounds: [number, number, number, number]
     off += b.length;
   });
   const header = JSON.stringify(
-    { views: out, models: {}, timeMs: 1 },
+    { views: out, models, timeMs: 1 },
     (_k, x) => (x && typeof x === "object" && "$t" in x ? { $b: refs.get(x.k), n: arrays[x.k].length, t: x.$t } : x),
   );
   let text = new TextEncoder().encode(header);
@@ -105,6 +116,38 @@ describe("view directions", () => {
     expect(orientationOf(viewDir(d, v2, "first")!)).toBe("top");
     expect(orientationOf(viewDir(d, v3, "first")!)).toBe("left");
     expect([v1, v2, v3].map((v) => modelOf(d, v))).toEqual(["m1", "m1", "m1"]);
+  });
+});
+
+describe("diagonal projections (H2b)", () => {
+  it("are isometric views over the corner in third angle, the opposite one in first", () => {
+    const d = projected(STANDARD.front, "aboveRight", "third");
+    expect(orientationOf(d)).toBe("isometric");
+    expect(near(projected(STANDARD.front, "belowLeft", "first").dir, d.dir)).toBe(true);
+    for (const side of ["aboveLeft", "aboveRight", "belowLeft", "belowRight"] as Side[]) {
+      expect(isDiagonal(side)).toBe(true);
+      const v = projected(STANDARD.top, side, "first");
+      expect(v.dir[0] * v.x[0] + v.dir[1] * v.x[1] + v.dir[2] * v.x[2]).toBeCloseTo(0, 12);
+      // The parent's up stays up on the sheet.
+      const u = up(v);
+      const py = up(STANDARD.top);
+      expect(u[0] * py[0] + u[1] * py[1] + u[2] * py[2]).toBeGreaterThan(0.8);
+    }
+  });
+
+  it("the pointer's place around a view picks the side", () => {
+    const at = (x: number, y: number) => sideAt([100, 100], [40, 20], [x, y]);
+    expect([at(110, 160), at(130, 40), at(200, 105), at(10, 95)]).toEqual(["above", "below", "right", "left"]);
+    expect([at(180, 180), at(20, 180), at(20, 20), at(180, 20)]).toEqual(["aboveRight", "aboveLeft", "belowLeft", "belowRight"]);
+    // Just outside the box's width but nearly straight above.
+    expect(at(145, 300)).toBe("above");
+  });
+
+  it("the version 2 fixture reads the same here", () => {
+    const d: DrawingDocument = JSON.parse(readFileSync(new URL("../../crates/oc-doc/tests/fixtures/drawing-v2.ocdrw.json", import.meta.url), "utf8"));
+    const [v1, v2] = d.sheets[0].views;
+    expect(orientationOf(viewDir(d, v2, "third")!)).toBe("isometric");
+    expect([scaleOf(d.sheets[0], v1), scaleOf(d.sheets[0], v2), scaleOf(d.sheets[1], d.sheets[1].views[0])]).toEqual([[1, 2], [1, 2], [1, 5]]);
   });
 });
 
@@ -187,12 +230,13 @@ describe("display list", () => {
   });
 
   it("follows the view's display style and tangent edges", () => {
-    const pens = (style: "hiddenLinesVisible" | "wireframe", tangent: "withFont" | "removed") => {
+    const pens = (style: "hiddenLinesVisible" | "wireframe" | "shadedWithEdges", tangent: "visible" | "withFont" | "removed") => {
       const out: Prim[] = [];
       viewPrims(sheet, view, g, { style, tangent }, out);
       return out.map((p) => p.pen);
     };
     expect(pens("hiddenLinesVisible", "withFont")).toEqual(["visible", "hidden", "chain", "visible"]);
+    expect(pens("shadedWithEdges", "visible")).toEqual(["visible", "tangent", "visible"]);
     expect(pens("wireframe", "removed")).toEqual(["visible", "visible", "visible"]);
   });
 });
@@ -276,5 +320,131 @@ describe("the drawing session", () => {
     expect(near(off(t2), [ot[0], -ot[1]])).toBe(true);
     expect(near(off(s2), [-os[0], os[1]])).toBe(true);
     expect([t2, s2].map((v) => orientationOf(s.dirOf(v)!))).toEqual(before);
+  });
+
+  /** A new drawing with Model View's second page on a part. */
+  async function modelView(file = "C:/work/block-hole.ocpart") {
+    for (const k of Object.keys(answers)) delete answers[k];
+    revision = "r1";
+    outdated = false;
+    const app = fakeApp({ "drawings.autoScale": true });
+    const s = new DrawingSession(app, newDrawing(1), null);
+    s.openModelView([file]);
+    if (s.pm?.kind !== "modelView") throw new Error("no Model View");
+    s.pm.step = "view";
+    s.pointer = [150, 200];
+    calls.length = 0;
+    expect(ghostOf(s)!.g).toBeUndefined();
+    await vi.waitFor(() => expect(ghostOf(s)!.g?.bounds).toBeTruthy());
+    return { app, s };
+  }
+
+  it("Model View: the view follows the pointer, a click places it and goes on with Projected View", async () => {
+    const { s } = await modelView();
+    expect(ghostOf(s)).toMatchObject({ orientation: "front", at: [150, 200], scale: [10, 1] });
+    const id = place(s)!;
+    await s.compute();
+    // The preview served: one request in all.
+    expect(calls).toHaveLength(1);
+    expect(s.sheet().scale).toEqual([10, 1]);
+    expect(s.view(id)).toMatchObject({ type: "model", orientation: "front", at: [150, 200], name: "Drawing View1", style: "hiddenLinesRemoved" });
+    expect(s.pm).toMatchObject({ kind: "projected", parent: id });
+    // Below the front view: aligned with it, the top view in first angle.
+    s.pointer = [170, 60];
+    await vi.waitFor(() => expect(ghostOf(s)!.g?.bounds).toBeTruthy());
+    expect(ghostOf(s)).toMatchObject({ side: "below", at: [150, 60] });
+    const top = place(s)!;
+    expect(orientationOf(s.dirOf(s.view(top)!)!)).toBe("top");
+    // Over a corner: an isometric view, free of alignment; it moves with its parent only.
+    s.pointer = [320, 90];
+    await vi.waitFor(() => expect(ghostOf(s)!.g?.bounds).toBeTruthy());
+    const iso = place(s)!;
+    expect(s.view(iso)).toMatchObject({ side: "belowRight", at: [320, 90] });
+    s.moveView(iso, [330, 120]);
+    expect(s.view(iso)!.at).toEqual([330, 120]);
+    expect(s.pm).toMatchObject({ placed: [top, iso] });
+    s.closePM();
+    // Each view is an undo step.
+    s.undo();
+    s.undo();
+    expect(s.sheet().views.map((v) => v.id)).toEqual([id]);
+  });
+
+  it("Drawing View settings: projected views follow their parent until they have their own", async () => {
+    const { s } = await standard3();
+    const [f, t, side] = s.sheet().views.map((v) => v.id);
+    const sheet = () => s.sheet();
+    s.select([f]);
+    expect(s.viewPM?.id).toBe(f);
+    s.setView([f], { style: "hiddenLinesVisible", scale: [2, 1], tangent: "removed" });
+    expect(s.styleOf(s.view(t)!)).toEqual({ style: "hiddenLinesVisible", tangent: "removed" });
+    expect(scaleOf(sheet(), s.view(t)!)).toEqual([2, 1]);
+    s.setView([side], { sheetScale: true, style: "wireframe" });
+    expect(scaleOf(sheet(), s.view(side)!)).toEqual([10, 1]);
+    expect(s.styleOf(s.view(side)!).style).toBe("wireframe");
+    s.setView([side], { sheetScale: undefined, style: undefined });
+    expect(s.view(side)).not.toHaveProperty("sheetScale");
+    expect(s.styleOf(s.view(side)!).style).toBe("hiddenLinesVisible");
+    // Another orientation turns the projected views with it; another configuration is another model.
+    s.setView([f], { orientation: "top" });
+    expect(s.dirOf(s.view(t)!)).toEqual({ dir: [0, 0, -1], x: [1, 0, 0] }); // the back, upside down
+    s.setView([f], { config: "Long" });
+    expect(s.doc.models).toEqual([{ id: "m2", kind: "part", path: "C:/work/block-hole.ocpart", absPath: "C:/work/block-hole.ocpart", config: "Long" }]);
+    await s.compute();
+    expect(calls[calls.length - 1].views).toHaveLength(3);
+  });
+
+  it("views follow a changed model; without auto-update they are marked until Rebuild", async () => {
+    const { s } = await standard3();
+    revision = "r1";
+    await s.refresh();
+    calls.length = 0;
+    const before = s.sheet().views.map((v) => s.geometry.get(v.id));
+    await s.refresh();
+    expect(calls[0].views.every((v) => v.have)).toBe(true);
+    expect(s.sheet().views.map((v) => s.geometry.get(v.id))).toEqual(before);
+    revision = "r2";
+    answers.v1 = { bounds: [0, 0, 30, 10] };
+    await s.refresh();
+    expect(s.geometry.get("v1")!.bounds).toEqual([0, 0, 30, 10]);
+    outdated = true;
+    await s.refresh();
+    expect(s.outdated(s.view("v1")!)).toBe(true);
+    outdated = false;
+    await s.refresh(true);
+    expect(calls[calls.length - 1].update).toBe(true);
+    expect(s.outdated(s.view("v1")!)).toBe(false);
+  });
+
+  it("sheets: add, rename, reorder, delete, each undone; the sheet on screen is computed first", async () => {
+    const { app, s } = await standard3();
+    s.camera = { cx: 1, cy: 2, zoom: 3 };
+    const s2 = s.addSheet();
+    expect(s.sheetId).toBe(s2);
+    expect(s.sheet()).toMatchObject({ name: "Sheet2", size: { width: 420 }, projection: "first", format: "iso", scale: [10, 1], views: [] });
+    expect(s.camera).toBeNull();
+    s.activateSheet("s1");
+    expect(s.camera).toEqual({ cx: 1, cy: 2, zoom: 3 });
+    s.activateSheet(s2);
+    expect(await s.standard3View("C:/work/other.ocasm")).toBe(true);
+    expect(s.doc.models.map((m) => m.kind)).toEqual(["part", "assembly"]);
+    calls.length = 0;
+    await s.refresh();
+    expect(calls.map((c) => c.views.map((v) => v.id))).toEqual([["v4", "v5", "v6"], ["v1", "v2", "v3"]]);
+    expect(s.renameSheet(s2, "sheet1")).toBe(false);
+    expect(app.messages.some((m) => m.includes("already"))).toBe(true);
+    expect(s.renameSheet(s2, "Details")).toBe(true);
+    s.moveSheet(s2, 0);
+    expect(s.doc.sheets.map((x) => x.name)).toEqual(["Details", "Sheet1"]);
+    s.deleteSheet("s1");
+    expect(s.doc.models.map((m) => m.path)).toEqual(["C:/work/other.ocasm"]);
+    s.deleteSheet(s2); // the last one stays
+    expect(s.doc.sheets).toHaveLength(1);
+    s.undo();
+    expect(s.doc.sheets).toHaveLength(2);
+    expect(s.geometry.has("v1")).toBe(true);
+    s.undo();
+    s.undo();
+    expect(s.doc.sheets.map((x) => x.name)).toEqual(["Sheet1", "Sheet2"]);
   });
 });

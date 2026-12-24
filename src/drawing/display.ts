@@ -34,8 +34,18 @@ export const PENS: Record<Pen, { width: number; dash: number[] }> = {
 
 export const ratio = (s: [number, number]) => s[0] / s[1];
 
-/** The scale a view is drawn at: its own, else the sheet's. */
-export const viewScale = (sheet: Sheet, v: DrawingView) => ratio(v.scale ?? sheet.scale);
+/** The scale a view is drawn at: its own, its parent's (a projected view), else the sheet's. */
+export function scaleOf(sheet: Sheet, view: DrawingView): [number, number] {
+  let v: DrawingView | undefined = view;
+  for (let i = 0; i < 64 && v; i++) {
+    if (v.scale) return v.scale;
+    if (v.type !== "projected" || v.sheetScale) break;
+    const parent: string = v.parent;
+    v = sheet.views.find((x) => x.id === parent);
+  }
+  return sheet.scale;
+}
+export const viewScale = (sheet: Sheet, v: DrawingView) => ratio(scaleOf(sheet, v));
 
 /** The view's box on the sheet: [x0, y0, x1, y1], or null before its geometry is known. */
 export function viewBox(sheet: Sheet, v: DrawingView, g: ViewGeometry | undefined): [number, number, number, number] | null {
@@ -71,7 +81,8 @@ export function viewPrims(sheet: Sheet, view: DrawingView, g: ViewGeometry, how:
     if (cls === 2) continue; // seams are not edges of the drawing
     const visible = pieceVisible(k);
     let pen: Pen;
-    if (!visible && how.style === "hiddenLinesRemoved") continue;
+    // Shaded styles are drawn as hidden lines removed until they have their images (H2b2).
+    if (!visible && how.style !== "hiddenLinesVisible" && how.style !== "wireframe") continue;
     if (!visible && how.style !== "wireframe") pen = "hidden";
     else if (cls === 1) {
       if (how.tangent === "removed") continue;

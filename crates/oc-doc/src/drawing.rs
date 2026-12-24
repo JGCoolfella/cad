@@ -29,7 +29,9 @@ pub const DRW_FORMAT: &str = "opencad-drawing";
 ///
 /// - 1: models, sheets (size, scale, projection type, format), model and projected views
 ///   (H2a).
-/// - 2: dimetric and trimetric model views, views projected diagonally (H2b).
+/// - 2: dimetric and trimetric model views, views projected diagonally, and `sheetScale` of
+///   projected views, which otherwise follow their parent's scale (H2b; before it no command
+///   gave a view its own scale).
 pub const DRW_CURRENT_VERSION: u32 = 2;
 
 /// 1 → 2: nothing to rewrite, only new values a version 1 drawing does not use.
@@ -175,9 +177,13 @@ pub struct View {
     pub kind: ViewKind,
     /// The centre of the view's box on the sheet (mm).
     pub at: Vec2,
-    /// Its own scale (`[1, 2]` is 1:2); absent: the sheet's.
+    /// Its own scale (`[1, 2]` is 1:2); absent: the parent's (a projected view), else the
+    /// sheet's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<[f64; 2]>,
+    /// A projected view that uses the sheet's scale though its parent has its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet_scale: Option<bool>,
     /// Absent: the parent's (a projected view), else the Options default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<ViewStyle>,

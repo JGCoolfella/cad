@@ -17,7 +17,7 @@
       "format": "iso",
       "views": [
         { "id": "v1", "name": "Drawing View1", "type": "model", "model": "m1", "orientation": "front", "at": [120, 100] },
-        { "id": "v2", "name": "Drawing View2", "type": "projected", "parent": "v1", "side": "aboveRight", "at": [250, 210] }
+        { "id": "v2", "name": "Drawing View2", "type": "projected", "parent": "v1", "side": "aboveRight", "at": [250, 210], "sheetScale": true }
       ]
     },
     {

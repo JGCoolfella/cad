@@ -65,7 +65,7 @@ engine instead (sections "Native desktop app" and "Engine on WebAssembly" below)
 | `src/web/*` | The browser on the native engine (W1; the web build's engine since W1f): `page.ts` starts both workers; `index.ts` is `invoke` there (`engine.worker.ts`, `host.worker.ts`); `render.ts` starts the render worker (`render.worker.ts`, `oc-web-render` on WebGPU) and answers the `view_*` commands, or reports the three.js fallback; `oracle.ts` the corpus oracle of the browser checks; `harness/` the render worker's and the engine checks' test pages. |
 | `desktop/main.cjs` | Electron shell for Windows (and macOS/Linux): GPU flags, `app://` protocol, smoke test. |
 | `crates/*` | Native engine (Rust, `docs/OVERHAUL_PLAN.md`), used by the native desktop app (`oc-app`, F2a) and the browser (`oc-web`, W1b, the web build's engine since W1f); the frozen Electron app still uses the TypeScript engine: `oc-doc` document model, `oc-sketch` solver, `oc-kernel` geometry kernel trait, `oc-kernel-occt` its OCCT 8.0.1 implementation (C++ shim in `cpp/`; needs `OCCT_DIR`), `oc-mesh` display meshes in the renderer's buffer layout, `oc-naming` persistent names of faces, edges and vertices and reference resolution, `oc-graph` feature DAG, regeneration cache and every feature type on the kernel trait, `oc-render` the wgpu viewport renderer, `oc-view` the viewport's frame logic without a window (frames, picks, meshes, shared by the app's render thread and the browser's render worker), `oc-web-render` that renderer on WebGPU in the browser (wasm-bindgen), `oc-mate` the assembly mate solver, `oc-asm` assembly building, `oc-host` geometry host processes, `oc-engine` the engine thread's jobs and replies without a shell, `oc-app` the native desktop app (Tauri) on all of them, `oc-web` the engine as an Emscripten program for the browser's workers (`src/web/`). |
-| `src/drawing/*` | Drawings (H2a): document types, view directions, the sheet format and title block, Standard 3 View's layout, the display list, the session (views, undo, files), the sheet canvas, the drawing's tree, the Standard 3 View PropertyManager and the Sheet Format/Size dialog. |
+| `src/drawing/*` | Drawings (H2a): document types, view directions, the sheet format and title block, Standard 3 View's layout, the display list, the session (views, undo, files), the sheet canvas, the drawing's tree, the PropertyManagers (`DrawingPM.tsx`: Standard 3 View and the sheet dialog; `ViewPM.tsx`: Model, Projected and Drawing View), the View Palette, placing views (`insert.ts`) and the sheet tabs (H2b). |
 | `src/assembly/*` | Assemblies in the native app (G1a–G1d): document types, the session (build, insert with a placement preview, drag, Move/Rotate Component, mates, undo, files, components edited from the assembly), SmartMates (`smart.ts`), Edit Part in context and in-context references (`context.ts`, `contextIds.ts`), the assembly FeatureManager (also the fly-out tree), the Mate PropertyManager and pop-up toolbar, the Move/Rotate Component and Interference Detection PropertyManagers. |
 
 ## Key designs
@@ -573,6 +573,13 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   changed), `BRepLib::EncodeRegularity` runs on the copy, and the copy's edges and faces are
   mapped back to the original indices. `corpus/drawings/hlr.json` holds counts and lengths
   per class for the 17 corpus parts in four views (`cargo test -p oc-graph --test hlr`).
+  One call grows with the square of the number of bodies, so an assembly is split (H2b,
+  `oc_asm::hlr`): the view plane is cut into tiles, each kernel call computes at most 12
+  occurrences with those that may hide them (`Kernel::hidden_lines_of`: `wanted` items, the
+  rest only hiding), and worker threads take the calls (one thread in WebAssembly). The
+  result does not depend on the number of threads and equals the single call's (tests:
+  `crates/oc-asm/tests/hlr.rs`, golden `corpus/drawings/hlr-assemblies.json`; measurements:
+  `cargo run --release -p oc-asm --example hlr`).
 - **Document** (`oc_doc::DrawingDocument`, `.ocdrw`, its own schema line): models (an
   assembly `Component`), sheets (size, scale, type of projection, format) and views (model
   views with an orientation, projected views with a parent and a side). The engine's
@@ -580,11 +587,22 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   model is built as a one-instance assembly by the `Assembler`, so it is found, cached and
   regenerated as a component is, and saved relative to the drawing. `drw_views` takes the
   views' directions from the UI and answers with one packed reply (`OCR1`): per view the
-  pieces' classes, sources, ends, curves and points in model millimetres.
+  pieces' classes, sources, ends, curves and points in model millimetres. A piece's `item`
+  indexes the model's `items` (instance paths) in an assembly.
+- **View caches** (`oc-engine/src/drawing/cache.rs`, H2b): building a model records the files
+  read and the places looked at in vain; the model's key hashes their canonical documents,
+  the configuration and the engine build, a view's key adds its direction. Results are kept
+  by key in memory (256 MB, least recently used first out) and written into the drawing
+  (`cache/hlr/`), so `drw_views` answers without building anything while no file (or unsaved
+  edit in `overrides`) changed. The UI sends the key it shows (`have`) and gets `same` back.
+  Caches of another engine build are ignored, as an assembly's are.
 - **UI** (`src/drawing/*`): `App.drw` holds the open drawing (`DrawingSession`: the document,
   the views' geometry, selection, undo). View directions are computed in the UI
   (`orient.ts`: the standard views and the views projected from them for first and third
-  angle). Moving a view or changing the scale recomputes nothing: the HLR result is in model
+  angle). `insert.ts` is the view being placed (Model View, the View Palette, Projected
+  View): its pieces come through `DrawingSession.preview` and become the placed view's.
+  `SheetView` calls `DrawingSession.refresh` when it appears and when the window gets the
+  focus; Rebuild calls it with `update`. Moving a view or changing the scale recomputes nothing: the HLR result is in model
   units and placed by the view's position and scale. `display.ts` turns the sheet into a
   display list (lines, arcs, polylines and text in sheet millimetres, with pens), which
   `SheetView.tsx` draws on a 2D canvas laid over the graphics area (the 3D viewport stays

@@ -2,6 +2,8 @@
  * Command registry. Every toolbar button, menu item, shortcut and gesture maps to a
  * command id here, so behaviour is defined once.
  */
+import { styleOption } from "../drawing/options";
+import type { TangentEdges } from "../drawing/types";
 import type { App } from "../app/app";
 import type { Viewport } from "../render/viewport";
 import type { SketchTool } from "../sketch/editor";
@@ -130,6 +132,28 @@ export const DRAWINGS_NOTE = "Drawings need the OpenCAD desktop app or the brows
 /** A drawing is open and no PropertyManager or dialog is. */
 const inDrw = (c: Ctx) => drawingsAvailable() && !!c.app.drw && !c.app.drw.pm && !c.app.sheetDialog;
 
+/** Drawing views are selected (and no command runs). */
+const drwSelected = (c: Ctx) => inDrw(c) && c.app.drw!.selected.length > 0;
+type Style = "shadedEdges" | "shaded" | "hlr" | "hlv" | "wireframe";
+/** View > Display: the graphics area's display style, or in a drawing the selected views'. */
+const displayStyle = (c: Ctx, style: Style) => {
+  if (c.app.drw) return c.app.drw.setView(c.app.drw.selected, { style: styleOption(style) }, "Display Style");
+  c.vp?.setDisplayStyle(style);
+  c.app.changed();
+};
+const displayStyleOn = (c: Ctx, style: Style) => {
+  const d = c.app.drw;
+  if (!d) return c.vp?.displayStyle === style;
+  return d.selected.length > 0 && d.selected.every((id) => d.styleOf(d.view(id)!).style === styleOption(style));
+};
+const tangentEdge = (id: string, label: string, tangent: TangentEdges): Command => ({
+  id,
+  label,
+  run: (c) => c.app.drw?.setView(c.app.drw.selected, { tangent }, "Tangent Edge"),
+  enabled: drwSelected,
+  checked: (c) => drwSelected(c) && c.app.drw!.selected.every((v) => c.app.drw!.styleOf(c.app.drw!.view(v)!).tangent === tangent),
+});
+
 /** The drawing's commands (H2a): View Layout, Annotation and Sheet Format tabs. The views
  * and annotations of later packages are listed greyed, as SOLIDWORKS lays them out. */
 const DRAWING_COMMANDS: Command[] = [
@@ -137,12 +161,52 @@ const DRAWING_COMMANDS: Command[] = [
     id: "drw.standard3View",
     label: "Standard 3 View",
     icon: "standard3View",
-    tip: "Adds three standard, orthogonal views of a part: the front view and the two views projected from it, placed by the sheet's type of projection.",
-    run: (c) => c.app.drw?.openStandard3(c.app.drw.doc.models.map((m) => c.app.drw!.models[m.id]?.path ?? m.absPath ?? m.path)),
+    tip: "Adds three standard, orthogonal views of a part or assembly: the front view and the two views projected from it, placed by the sheet's type of projection.",
+    run: (c) => c.app.drw?.openStandard3(c.app.drw.modelFiles()),
     enabled: inDrw,
   },
-  todo("drw.modelView", "Model View", "modelView", "Adds an orthographic or named view based on an existing part or assembly."),
-  todo("drw.projectedView", "Projected View", "projectedView", "Adds a projected view by unfolding a new view from an existing view."),
+  { id: "drw.modelView", label: "Model View", icon: "modelView", tip: "Adds an orthographic or named view based on an existing part or assembly.", run: (c) => c.app.drw?.openModelView(), enabled: inDrw },
+  { id: "drw.projectedView", label: "Projected View", icon: "projectedView", tip: "Adds a projected view by unfolding a new view from an existing view.", run: (c) => c.app.drw?.openProjected(), enabled: (c) => inDrw(c) && c.app.drw!.sheet().views.length > 0 },
+  tangentEdge("drw.tangentVisible", "Tangent Edges Visible", "visible"),
+  tangentEdge("drw.tangentFont", "Tangent Edges With Font", "withFont"),
+  tangentEdge("drw.tangentRemoved", "Tangent Edges Removed", "removed"),
+  todo("drw.breakAlignment", "Break Alignment"),
+  todo("drw.defaultAlignment", "Default Alignment"),
+  todo("drw.lockPosition", "Lock View Position"),
+  todo("drw.openModel", "Open Part/Assembly", "open"),
+  {
+    id: "drw.addSheet",
+    label: "Add Sheet...",
+    icon: "sheet",
+    tip: "Adds a drawing sheet after the last one, with the active sheet's size and format.",
+    run: (c) => {
+      if (c.app.opt("drawings.sheetFormatDialog") !== true) return void c.app.drw?.addSheet();
+      c.app.sheetDialog = { mode: "add" };
+      c.app.changed();
+    },
+    enabled: inDrw,
+  },
+  {
+    id: "drw.renameSheet",
+    label: "Rename",
+    run: (c) => {
+      c.app.drw!.renaming = c.app.drw!.sheetId;
+      c.app.changed();
+    },
+    enabled: inDrw,
+  },
+  {
+    id: "drw.deleteSheet",
+    label: "Delete",
+    icon: "delete",
+    tip: "Deletes the active sheet and its views.",
+    run: (c) => {
+      c.app.drw!.deletingSheet = c.app.drw!.sheetId;
+      c.app.changed();
+    },
+    enabled: (c) => inDrw(c) && c.app.drw!.doc.sheets.length > 1,
+  },
+  todo("drw.copySheet", "Copy"),
   todo("drw.auxiliaryView", "Auxiliary View", "projectedView", "Adds a view by unfolding a new view from a linear entity (edge, sketch entity, and so on)."),
   todo("drw.sectionView", "Section View", "sectionView", "Adds a section view by cutting the parent view with a section line."),
   todo("drw.detailView", "Detail View", "detailView", "Adds a detail view to show a portion of a view, usually at an enlarged scale."),
@@ -256,18 +320,18 @@ export const COMMANDS: Command[] = [
     label: "New Drawing",
     icon: "drawing",
     get tip() {
-      return `Creates a new drawing: views of parts on a sheet.${drawingsAvailable() ? "" : ` ${DRAWINGS_NOTE}`}`;
+      return `Creates a new drawing: views of parts and assemblies on sheets.${drawingsAvailable() ? "" : ` ${DRAWINGS_NOTE}`}`;
     },
     run: (c) => c.ui.newDrawing(),
     enabled: () => drawingsAvailable(),
   },
   {
     id: "file.makeDrawing",
-    label: "Make Drawing from Part",
+    label: "Make Drawing from Part/Assembly",
     icon: "drawing",
-    tip: "Makes a drawing of the open part (saving it first) with its standard three views.",
+    tip: "Makes a drawing of the open part or assembly (saving it first), its views in the View Palette to drag onto the sheet.",
     run: (c) => c.ui.makeDrawing(),
-    enabled: (c) => drawingsAvailable() && !c.app.drw && !c.app.asm && !c.app.sketch && !c.app.pm && c.app.doc.features.length > 0,
+    enabled: (c) => drawingsAvailable() && !c.app.drw && !c.app.sketch && !c.app.pm && (c.app.asm ? !c.app.asm.inPM && c.app.asm.doc.instances.length > 0 : c.app.doc.features.length > 0),
   },
   { id: "file.open", label: "Open...", icon: "open", shortcut: "Ctrl+O", run: (c) => c.ui.openFile() },
   { id: "file.save", label: "Save", icon: "save", shortcut: "Ctrl+S", run: (c) => c.ui.saveFile(false) },
@@ -429,11 +493,11 @@ export const COMMANDS: Command[] = [
   { id: "view.trimetric", label: "Trimetric", run: (c) => c.vp?.orient("trimetric") },
   { id: "view.dimetric", label: "Dimetric", run: (c) => c.vp?.orient("dimetric") },
   { id: "view.normalTo", label: "Normal To", icon: "normalTo", tip: "Rotates and zooms the model to the view orientation normal to the selected plane, planar face, or feature.", shortcut: "Ctrl+8", run: (c) => c.vp?.normalToSelection() },
-  { id: "view.shadedEdges", label: "Shaded With Edges", run: (c) => { c.vp?.setDisplayStyle("shadedEdges"); c.app.changed(); }, checked: (c) => c.vp?.displayStyle === "shadedEdges" },
-  { id: "view.shaded", label: "Shaded", run: (c) => { c.vp?.setDisplayStyle("shaded"); c.app.changed(); }, checked: (c) => c.vp?.displayStyle === "shaded" },
-  { id: "view.hlr", label: "Hidden Lines Removed", run: (c) => { c.vp?.setDisplayStyle("hlr"); c.app.changed(); }, checked: (c) => c.vp?.displayStyle === "hlr" },
-  { id: "view.hlv", label: "Hidden Lines Visible", run: (c) => { c.vp?.setDisplayStyle("hlv"); c.app.changed(); }, checked: (c) => c.vp?.displayStyle === "hlv" },
-  { id: "view.wireframe", label: "Wireframe", run: (c) => { c.vp?.setDisplayStyle("wireframe"); c.app.changed(); }, checked: (c) => c.vp?.displayStyle === "wireframe" },
+  { id: "view.shadedEdges", label: "Shaded With Edges", run: (c) => displayStyle(c, "shadedEdges"), checked: (c) => displayStyleOn(c, "shadedEdges"), enabled: (c) => !c.app.drw },
+  { id: "view.shaded", label: "Shaded", run: (c) => displayStyle(c, "shaded"), checked: (c) => displayStyleOn(c, "shaded"), enabled: (c) => !c.app.drw },
+  { id: "view.hlr", label: "Hidden Lines Removed", run: (c) => displayStyle(c, "hlr"), checked: (c) => displayStyleOn(c, "hlr"), enabled: (c) => !c.app.drw || drwSelected(c) },
+  { id: "view.hlv", label: "Hidden Lines Visible", run: (c) => displayStyle(c, "hlv"), checked: (c) => displayStyleOn(c, "hlv"), enabled: (c) => !c.app.drw || drwSelected(c) },
+  { id: "view.wireframe", label: "Wireframe", run: (c) => displayStyle(c, "wireframe"), checked: (c) => displayStyleOn(c, "wireframe"), enabled: (c) => !c.app.drw || drwSelected(c) },
   {
     id: "view.sketchRelations",
     label: "Sketch Relations",

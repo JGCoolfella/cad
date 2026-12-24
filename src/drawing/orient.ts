@@ -21,6 +21,14 @@ export interface ViewDir {
 const s3 = 1 / Math.sqrt(3);
 const s2 = 1 / Math.sqrt(2);
 
+/** The view along `-d` with the model's y axis up (the pictorial views, as the model window's
+ * standard views, `src/render/camera.ts`). */
+function pictorial(d: Vec3): ViewDir {
+  const l = Math.hypot(...d);
+  const h = Math.hypot(d[0], d[2]);
+  return { dir: [d[0] / l, d[1] / l, d[2] / l], x: [d[2] / h, 0, -d[0] / h] };
+}
+
 export const STANDARD: Record<Orientation, ViewDir> = {
   front: { dir: [0, 0, 1], x: [1, 0, 0] },
   back: { dir: [0, 0, -1], x: [-1, 0, 0] },
@@ -29,28 +37,44 @@ export const STANDARD: Record<Orientation, ViewDir> = {
   right: { dir: [1, 0, 0], x: [0, 0, -1] },
   left: { dir: [-1, 0, 0], x: [0, 0, 1] },
   isometric: { dir: [s3, s3, s3], x: [s2, 0, -s2] },
+  dimetric: pictorial([1, 0.8165, 1]),
+  trimetric: pictorial([Math.SQRT1_2, 0.5, Math.SQRT1_2]),
 };
 
 export const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const neg = (a: Vec3): Vec3 => [-a[0], -a[1], -a[2]];
 const clean = (a: Vec3): Vec3 => a.map((v) => (Math.abs(v) < 1e-15 ? 0 : v)) as Vec3;
 
 /** The sheet's y axis of a view. */
 export const up = (v: ViewDir): Vec3 => cross(v.dir, v.x);
 
-/** The view projected from `parent` on its `side`. */
+/** Steps to the right and up from a parent to each side. */
+export const SIDE_STEP: Record<Side, [number, number]> = { above: [0, 1], below: [0, -1], right: [1, 0], left: [-1, 0], aboveLeft: [-1, 1], aboveRight: [1, 1], belowLeft: [-1, -1], belowRight: [1, -1] };
+export const isDiagonal = (side: Side) => SIDE_STEP[side][0] !== 0 && SIDE_STEP[side][1] !== 0;
+/** The side across the parent (a new type of projection swaps them). */
+export const OPPOSITE: Record<Side, Side> = { above: "below", below: "above", left: "right", right: "left", aboveLeft: "belowRight", aboveRight: "belowLeft", belowLeft: "aboveRight", belowRight: "aboveLeft" };
+
+/** The view projected from `parent` on its `side`. A diagonal one is an isometric view: seen
+ * from over that corner of the parent (third angle) or the opposite one (first angle). */
 export function projected(parent: ViewDir, side: Side, projection: Projection): ViewDir {
   const y = up(parent);
   // Third angle: the view on a side is what is seen from that side.
-  const towards: Record<Side, Vec3> = { above: y, below: neg(y), right: parent.x, left: neg(parent.x) };
-  const dir = projection === "third" ? towards[side] : neg(towards[side]);
+  const [r, u] = SIDE_STEP[side].map((v) => (projection === "third" ? v : -v));
+  const towards = [0, 1, 2].map((i) => parent.x[i] * r + y[i] * u) as Vec3;
+  if (isDiagonal(side)) {
+    const d = towards.map((v, i) => (v + parent.dir[i]) * s3) as Vec3;
+    const x = cross(y, d);
+    const l = Math.hypot(...x);
+    return { dir: clean(d), x: clean(x.map((v) => v / l) as Vec3) };
+  }
+  const dir = towards;
   // A turn about the parent's x keeps x; a turn about its y keeps y (x = y × dir).
   const x = side === "above" || side === "below" ? parent.x : cross(y, dir);
   return { dir: clean(dir), x: clean(x) };
 }
 
-/** Which sheet axis a projected view shares with its parent (it moves only along the other). */
-export const sharedAxis = (side: Side): 0 | 1 => (side === "above" || side === "below" ? 0 : 1);
+/** Which sheet axis a projected view shares with its parent (it moves only along the other);
+ * none for a diagonal one, which moves freely. */
+export const sharedAxis = (side: Side): 0 | 1 | null => (isDiagonal(side) ? null : side === "above" || side === "below" ? 0 : 1);
 
 /** The direction of `view` in `doc` (a model view's orientation, or projected from its parents). */
 export function viewDir(doc: DrawingDocument, view: DrawingView, projection: Projection, depth = 0): ViewDir | null {
