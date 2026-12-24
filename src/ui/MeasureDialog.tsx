@@ -262,7 +262,7 @@ function UnitsDialog({ app }: { app: App }) {
         <label className="chk">
           <input type="radio" data-measure-unit="custom" checked={!doc} onChange={() => set({ custom: true })} /> Use custom settings
         </label>
-        <fieldset className={`opt-group ${doc ? "disabled" : ""}`}>
+        <fieldset className="opt-group">
           <legend>Length unit</legend>
           <div className="row">
             {unit("length", doc)}
@@ -289,7 +289,7 @@ function UnitsDialog({ app }: { app: App }) {
             {places("dualDecimals", doc || !v.dual)}
           </div>
         </fieldset>
-        <fieldset className={`opt-group ${doc ? "disabled" : ""}`}>
+        <fieldset className="opt-group">
           <legend>Angular unit</legend>
           <div className="row">
             <select data-measure-unit="angle" disabled={doc} value={v.angle} onChange={(e) => set({ angle: e.target.value })}>

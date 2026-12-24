@@ -190,6 +190,20 @@ version 1 and 2 files).
   turns the reply into the dialog's text (units, decimals, notation) and the Override
   dialog's entries into the canonical override (`src/ui/MassPropsDialog.tsx`,
   `MassPropsOptions.tsx`).
+- **Measure (H1b):** `oc_engine::measure` answers `engine_measure` and `asm_measure`. Each
+  item (`MeasureRef`: a face, edge or vertex of the part by its signature, one of an
+  occurrence, a plane, axis or coordinate system, an entity of a sketch with the part of the
+  sketch that defines it, or a point snapped on any of them) becomes a located entity: an
+  exact body (sketch entities by `Kernel::curve`) or an unbounded plane or line (for a
+  kernel distance, a `planar_face` or line large enough to hold the nearest point), placed in the world for an assembly. From there parts and
+  assemblies are one path: values of each item, the pair (closed forms between centres,
+  parallel circles and cylinders, else `Kernel::distance`), projection and totals, in mm and
+  rad. The webview keeps the tool in `App.measure` (`src/app/measureTool.ts`): it turns the
+  selection into references, asks again when the selection, an option or the model changes
+  (one request at a time), and keeps the session's history; `src/app/measure.ts` makes the
+  text (units, precision), `src/ui/MeasureDialog.tsx` shows it, `src/render/measureOverlay.ts`
+  draws the callouts on the 2D overlay. The Electron app's frozen engine gives only a minimum
+  distance: its client builds the same reply from the entities' signatures (`legacyReply`).
 - `crates/oc-kernel-occt` implements it on OCCT 8.0.1 through a `cxx` bridge
   (`src/ffi.rs`) and a C++ shim (`cpp/`); OCCT is linked from the install named by
   `OCCT_DIR` (`build-occt.cmd`/`.sh`), statically for tests, shared for shipping

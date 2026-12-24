@@ -132,6 +132,11 @@ export class MeasureTool {
     return this.open && this.active;
   }
 
+  /** Picks come here: no PropertyManager with selection boxes of its own is open. */
+  get picking(): boolean {
+    return this.measuring && !this.app.pm && !this.app.asm?.inPM;
+  }
+
   units(): MeasureUnits {
     const app = this.app;
     const doc = (k: string) => Number((app.asm ? undefined : app.docProp(k)) ?? 2);
@@ -220,7 +225,7 @@ export class MeasureTool {
    * graphics area; points themselves can also be picked in the FeatureManager).
    */
   pick(item: SelItem, at?: Sight): boolean {
-    if (!this.measuring) return false;
+    if (!this.picking) return false;
     if (this.pickingProjection) {
       const e = this.entry(item, 1);
       const flat = e && (e.ref.kind === "plane" || (e.ref.kind === "face" && e.ref.sig.surface === "PLANE") || (e.ref.kind === "occurrence" && e.ref.entity === "face"));

@@ -1363,7 +1363,7 @@ export class SketchEditor {
     const mode = e.ctrl ? "toggle" : e.shift ? "add" : "replace";
     const model = h ? null : this.modelHit(e.sx, e.sy);
     const measure = this.app.measure;
-    if (measure.measuring) {
+    if (measure.picking) {
       // Measure: a click adds an entity, a point or a part of the model, or removes it.
       const item: SelItem | null = h ? (h.kind === "point" ? { kind: "skPoint", id: h.id } : h.kind === "entity" ? { kind: "skEntity", id: h.id } : null) : model;
       if (!item) {

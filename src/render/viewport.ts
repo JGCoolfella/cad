@@ -2111,7 +2111,7 @@ export class Viewport {
       return;
     }
     const hit = this.filterPick(this.pick(p.sx, p.sy));
-    if (this.app.measure.measuring && !this.app.isFieldPM()) {
+    if (this.app.measure.picking) {
       this.measureClick(hit, p.sx, p.sy);
       return;
     }

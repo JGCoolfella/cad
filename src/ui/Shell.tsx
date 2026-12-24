@@ -538,7 +538,7 @@ export function Shell({ app }: { app: App }) {
           )}
           {app.modify && (app.editor || app.modify.target) && <ModifyBox key={app.modify.dimId} app={app} />}
           {app.measureOpen && <MeasureDialog app={app} ctx={ctx} />}
-          {app.massPropsOpen && !drw && <MassPropsDialog key={app.asm ? "asm" : "part"} app={app} onClose={() => ui.showMassProps()} />}
+          {app.massPropsOpen && !drw && <MassPropsDialog key={`${app.asm ? "asm" : "part"}|${app.filePath}|${app.docName()}`} app={app} onClose={() => ui.showMassProps()} />}
           {app.asm?.isolated && (
             <div className="isolate-bar" data-isolate-bar="">
               <span>Isolate</span>

@@ -438,7 +438,7 @@ table.units tr.sec td { font-weight: 600; background: #fafafa; }
 .floating-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: #eef1f5; border-bottom: 1px solid var(--border); font-weight: 600; cursor: move; user-select: none; }
 .floating-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .floating-head button { border: none; background: none; cursor: pointer; }
-.mass-panel { right: auto; left: 12px; width: 560px; max-width: calc(100% - 24px); max-height: calc(100% - 60px); display: flex; flex-direction: column; resize: both; overflow: hidden; }
+.mass-panel { right: auto; left: 12px; width: 630px; max-width: calc(100% - 24px); max-height: calc(100% - 60px); display: flex; flex-direction: column; resize: both; overflow: hidden; }
 .mass-panel > .massprops { padding: 8px 10px; overflow: auto; }
 .mp-stale { padding: 4px 8px; background: #fff3cd; border: 1px solid #d9b84a; }
 .massprops pre.stale { color: #9a9a9a; }
