@@ -1,4 +1,5 @@
 import type { EdgeSig, FaceSig, Feature, Frame, RebuildResult } from "../core/types";
+import { legacyReply, type MeasureOptions, type MeasureRef as MeasureItemRef, type MeasureReply } from "../app/measure";
 import type { ConvertedCurve, KernelRequest, KernelResponse, MeasureRef, MeasureResult } from "./protocol";
 import type { MassOptions, PartMassReply } from "../app/massProps";
 
@@ -96,9 +97,12 @@ export class KernelClient {
     return this.call<ConvertedCurve[]>({ op: "convert", features, frame, edges, faces });
   }
 
-  /** Minimum distance (and closest points) between two model entities. */
-  measure(features: Feature[], refs: MeasureRef[]) {
-    return this.call<MeasureResult | null>({ op: "measure", features, refs });
+  /** Measure: the engine gives the minimum distance of two model entities; the rest comes
+   * from their signatures (`legacyReply`). The tool's options need the native engine. */
+  async measure(features: Feature[], refs: MeasureItemRef[], _options: MeasureOptions): Promise<MeasureReply> {
+    const model = refs.filter((r): r is MeasureRef => r.kind === "face" || r.kind === "edge" || r.kind === "vertex");
+    const two = refs.length === 2 && model.length === 2;
+    return legacyReply(refs, two ? await this.call<MeasureResult | null>({ op: "measure", features, refs: model }) : null);
   }
 
   /** Force Rebuild: drop every cached feature result in the worker. */

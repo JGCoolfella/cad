@@ -73,6 +73,8 @@ void body_list_push(BodyList &list, const Body &body);
 std::unique_ptr<Body> clone_body(const Body &body);
 std::unique_ptr<Body> make_point(double x, double y, double z);
 std::unique_ptr<Body> make_segment(rust::Slice<const double> ab);
+std::unique_ptr<Body> make_curve(const Tol &tol, const SegIn &seg);
+std::unique_ptr<Body> make_face(const Tol &tol, const RegionIn &region);
 std::array<uint32_t, 3> body_counts(const Body &body);
 uint32_t solid_count(const Body &body);
 OpOut solid(const Tol &tol, const Body &body, uint32_t i);

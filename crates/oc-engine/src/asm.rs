@@ -8,6 +8,7 @@
 //! meshes go to the renderer through the [`MeshStore`] by handle, one per distinct part:
 //! every occurrence of a part draws the same handle with its own placement.
 use crate::engine::{BytesReply, MeshStore, Reply};
+use crate::measure::{Entity, Located, MeasureOptions, MeasureRef};
 use crate::pack::Packer;
 use oc_asm::locate::normalize;
 use oc_asm::{Assembler, Built, Disk, InstanceState, MateStatus, Options, Store};
@@ -18,6 +19,7 @@ use oc_kernel_occt::OcctKernel;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Instant;
 
 /// Component documents opened from the assembly and edited, not saved yet (G1b: Open Part
@@ -414,70 +416,37 @@ pub fn interference(a: &mut Assembler<OcctKernel>, st: &AsmState, store: &MeshSt
     Ok(json!({ "interferences": out, "pairs": r.pairs, "candidates": r.candidates, "skipped": r.skipped, "timeMs": t0.elapsed().as_secs_f64() * 1e3 }))
 }
 
-/// One entity picked in the graphics area of an assembly: occurrence, kind, index.
-#[derive(serde::Deserialize)]
-pub struct Pick {
-    pub occ: usize,
-    pub kind: String,
-    pub index: u32,
-}
-
-/// Measure in an assembly (G1c): each picked face, edge or vertex of an occurrence at its
-/// placement (area, length, circle, XYZ, a plane's normal or a line's direction, all in
-/// assembly coordinates), and the minimum distance between the first two, as the part
-/// Measure tool reports them.
-pub fn measure(a: &mut Assembler<OcctKernel>, st: &AsmState, picks: &[Pick], quality: f64) -> Reply {
+/// Evaluate > Measure in an assembly: the picked faces, edges and vertices of occurrences
+/// are found on the occurrences' bodies at their placements (G1c); the rest is
+/// [`crate::measure`]'s, as for a part. Points are in assembly coordinates.
+pub fn measure(a: &mut Assembler<OcctKernel>, st: &AsmState, refs: &[MeasureRef], opts: &MeasureOptions, quality: f64) -> Reply {
     let b = st.built.as_ref().ok_or("no assembly is built")?;
-    let mut bodies: HashMap<usize, oc_kernel_occt::Body> = HashMap::new();
-    let mut items = vec![];
-    for p in picks.iter().take(8) {
-        b.occurrences.get(p.occ).ok_or("no such occurrence")?;
-        if let std::collections::hash_map::Entry::Vacant(e) = bodies.entry(p.occ) {
-            e.insert(a.placed_body(b, p.occ, quality).ok_or("this component has no body")?);
+    let mut bodies: HashMap<usize, (oc_kernel_occt::Body, Rc<oc_kernel::Topology>)> = HashMap::new();
+    let mut find = |r: &MeasureRef| -> Result<Option<Located>, String> {
+        let MeasureRef::Occurrence { occ, entity, index } = r.entity() else { return Ok(None) };
+        b.occurrences.get(*occ).ok_or("no such occurrence")?;
+        if let std::collections::hash_map::Entry::Vacant(e) = bodies.entry(*occ) {
+            let body = a.placed_body(b, *occ, quality).ok_or("this component has no body")?;
+            let topo = Rc::new(a.regen.kernel().topology(&body).map_err(err)?);
+            e.insert((body, topo));
         }
-        let topo = a.regen.kernel().topology(&bodies[&p.occ]).map_err(err)?;
+        let (body, topo) = &bodies[occ];
         // The placed body may number its entities differently from the part.
-        let at = a.placed_entity(b, p.occ, &bodies[&p.occ], &p.kind, p.index, quality).ok_or("the entity was not found on the placed component")?;
-        let p = &Pick { occ: p.occ, kind: p.kind.clone(), index: at };
-        let item = match p.kind.as_str() {
-            "face" => {
-                let f = topo.faces.get(p.index as usize).ok_or("no such face")?;
-                let dir = matches!(f.surface, oc_kernel::Surface::Plane { .. }).then_some(f.normal);
-                json!({ "kind": "face", "area": f.area, "center": f.centroid, "dir": dir })
-            }
-            "edge" => {
-                let e = topo.edges.get(p.index as usize).ok_or("no such edge")?;
-                let (circle, dir) = match e.curve {
-                    oc_kernel::Curve::Circle { center, radius, .. } => (Some(json!({ "center": center, "diameter": 2.0 * radius })), None),
-                    oc_kernel::Curve::Line => (None, Some([e.end[0] - e.start[0], e.end[1] - e.start[1], e.end[2] - e.start[2]])),
-                    _ => (None, None),
-                };
-                json!({ "kind": "edge", "length": e.length, "circle": circle, "dir": dir })
-            }
-            "vertex" => {
-                let v = topo.vertices.get(p.index as usize).ok_or("no such vertex")?;
-                json!({ "kind": "vertex", "point": v })
-            }
+        let i = a.placed_entity(b, *occ, body, entity, *index, quality).ok_or("the entity was not found on the placed component")?;
+        let at = match entity.as_str() {
+            "face" => Entity::Face(oc_kernel::FaceId(i)),
+            "edge" => Entity::Edge(oc_kernel::EdgeId(i)),
+            "vertex" => Entity::Vertex(oc_kernel::VertexId(i)),
             k => return Err(format!("cannot measure a {k}")),
         };
-        items.push(item);
-    }
-    let mut distance = Value::Null;
-    if let [p, q, ..] = picks {
-        let index = |a: &mut Assembler<OcctKernel>, x: &Pick| a.placed_entity(b, x.occ, &bodies[&x.occ], &x.kind, x.index, quality).ok_or("the entity was not found on the placed component");
-        let (ip, iq) = (index(a, p)?, index(a, q)?);
-        let target = |x: &Pick, i: u32| -> oc_kernel::Target<'_, oc_kernel_occt::Body> {
-            let body = &bodies[&x.occ];
-            match x.kind.as_str() {
-                "face" => oc_kernel::Target::Face(body, oc_kernel::FaceId(i)),
-                "edge" => oc_kernel::Target::Edge(body, oc_kernel::EdgeId(i)),
-                _ => oc_kernel::Target::Vertex(body, oc_kernel::VertexId(i)),
-            }
-        };
-        let d = a.regen.kernel().distance(target(p, ip), target(q, iq)).map_err(err)?;
-        distance = json!({ "distance": d.distance, "p1": d.a, "p2": d.b });
-    }
-    Ok(json!({ "items": items, "distance": distance }))
+        Ok(Some(Located { body: body.clone(), topo: topo.clone(), at }))
+    };
+    let on = refs.iter().map(&mut find).collect::<Result<Vec<_>, _>>()?;
+    let project = match &opts.project {
+        Some(r) => find(r)?,
+        None => None,
+    };
+    crate::measure::measure(a.regen.kernel(), refs, on, project, opts)
 }
 
 /// An entity of an occurrence of the last build, found by persistent name as mate

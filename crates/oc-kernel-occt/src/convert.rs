@@ -40,7 +40,7 @@ fn push3(v: &mut Vec<f64>, p: P3) {
     v.extend_from_slice(&p);
 }
 
-fn segment(s: &Segment) -> ffi::SegIn {
+pub fn segment(s: &Segment) -> ffi::SegIn {
     let mut v = vec![];
     let kind = match s {
         Segment::Line { a, b } => {

@@ -124,6 +124,12 @@ BuiltRegion build_region(const Tol &tol, const RegionIn &r) {
   return out;
 }
 
+std::unique_ptr<Body> make_curve(const Tol &tol, const SegIn &seg) { return std::make_unique<Body>(make_edge(tol, seg)); }
+
+std::unique_ptr<Body> make_face(const Tol &tol, const RegionIn &region) {
+  return std::make_unique<Body>(build_region(tol, region).face);
+}
+
 static void orient(BuiltRegion &reg, const gp_Vec &along) {
   if (gp_Vec(reg.normal).Dot(along) < 0) {
     reg.face.Reverse();

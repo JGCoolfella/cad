@@ -28,6 +28,8 @@ import { ViewSelector, type Facet } from "./viewSelector";
 import { autoExtents, buildPlane, planeHandles, type Extents, type PlaneStyle } from "./planes";
 import { SketchEditor, arrowHead, drawBox, type PointerInfo } from "../sketch/editor";
 import { pointInPoly, sampleEntity, type Loop } from "../sketch/model";
+import { entityPoints } from "../sketch/solver";
+import { drawMeasure } from "./measureOverlay";
 import type { ModelSnaps } from "../sketch/inference";
 import { NativeSelector, NativeView, type NativeHit, type PickOptions } from "../native/view";
 import { hasNativeView } from "../native/tauri";
@@ -212,6 +214,14 @@ export class Viewport {
         }
       },
       fit: () => this.zoomToFit(),
+      viewDir: () => this.cam.viewDir().toArray() as Vec3,
+      sight: (sx, sy, item) => {
+        const tol = 10 * this.cam.worldPerPixel;
+        const on = item.kind === "face" ? this.hitPoint(sx, sy) : null;
+        if (on) return { p: on.toArray() as Vec3, tol };
+        const ray = this.cam.ray(sx, sy);
+        return { p: ray.origin.toArray() as Vec3, dir: ray.direction.toArray() as Vec3, tol };
+      },
       orient: (n) => this.orient(n),
       transformView: (t) => {
         // x' = R·x + p for the target, R·q for the orientation: what was on screen stays.
@@ -797,24 +807,7 @@ export class Viewport {
     if (this.editor && this.app.sketch) this.editor.draw(ctx);
     this.drawFeatureOverlay(ctx);
     this.drawShownDims(ctx);
-    // Measure: the minimum-distance line between the two measured entities.
-    const m = this.app.measureOpen ? this.app.measureResult : null;
-    if (m) {
-      const a = this.cam.project(new THREE.Vector3(...m.p1)), b = this.cam.project(new THREE.Vector3(...m.p2));
-      ctx.strokeStyle = "#c000c0";
-      ctx.fillStyle = "#c000c0";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(a[0], a[1]);
-      ctx.lineTo(b[0], b[1]);
-      ctx.stroke();
-      for (const q of [a, b]) {
-        ctx.beginPath();
-        ctx.arc(q[0], q[1], 3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      drawTag(ctx, (a[0] + b[0]) / 2 + 6, (a[1] + b[1]) / 2 - 6, `${formatLength(m.distance, this.app.doc.units, false, 3, true)}`);
-    }
+    if (this.app.measureOpen) drawMeasure(ctx, this.app.measure, (p) => this.cam.project(new THREE.Vector3(...p)), String(this.app.opt("color.measureHighlight") ?? "#ff00ff"));
     if (this.box) drawBox(ctx, this.box);
     if (this.rotateAbout) {
       const [x, y] = this.cam.project(this.rotateAbout.pivot);
@@ -2092,7 +2085,7 @@ export class Viewport {
     if (this.editor && this.app.sketch) {
       this.editor.onUp(p);
       this.invalidate();
-      if (clicked && !this.app.tool && this.app.selection.length) this.onSelectionClick?.(e.clientX, e.clientY);
+      if (clicked && !this.app.tool && !this.app.measure.measuring && this.app.selection.length) this.onSelectionClick?.(e.clientX, e.clientY);
       return;
     }
     if (this.placingDown && e.button === 0) {
@@ -2174,6 +2167,10 @@ export class Viewport {
       return;
     }
     const hit = this.filterPick(this.pick(p.sx, p.sy));
+    if (this.app.measure.picking) {
+      this.measureClick(hit, p.sx, p.sy);
+      return;
+    }
     const mode = e.ctrlKey ? "toggle" : e.shiftKey ? "add" : this.selectionCollectingPM() ? "toggle" : "replace";
     if (!hit) {
       if (mode === "replace") this.app.select(null);
@@ -2310,9 +2307,45 @@ export class Viewport {
     return this.selector.setHover(key as Facet | null);
   }
 
+  /** A click while Measure is open: adds the item, or removes it; blank space clears. */
+  private measureClick(hit: SelItem | null, sx: number, sy: number) {
+    const app = this.app;
+    if (!hit) return app.measure.pickingProjection ? undefined : app.measure.clear();
+    const item = hit.kind === "feature" ? this.sketchEntityAt(hit.id, sx, sy) : hit;
+    if (!app.measure.pick(item, app.viewHooks.sight?.(sx, sy, item))) app.select(item, "toggle");
+  }
+
+  /** The entity or point of a sketch nearest to (sx, sy), as a selection of the sketch. */
+  private sketchEntityAt(id: string, sx: number, sy: number): SelItem {
+    const f = this.app.featureById(id);
+    const frame = this.app.result?.frames[id];
+    if (f?.type !== "sketch" || !frame) return { kind: "feature", id };
+    const sk = f.sketch;
+    const at = (q: Vec2) => this.cam.project(new THREE.Vector3(...frameToWorld(frame, q)));
+    let sub: string | undefined;
+    let best = 8;
+    for (const e of Object.values(sk.entities)) {
+      const pts = sampleEntity(sk, e, 64).map(at);
+      for (let i = 1; i < pts.length; i++) {
+        const [a, b] = [pts[i - 1], pts[i]];
+        const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+        const t = Math.max(0, Math.min(1, ((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+        const d = Math.hypot(a[0] + t * dx - sx, a[1] + t * dy - sy);
+        if (d < best) (best = d), (sub = e.id);
+      }
+      // Its ends and centre come before the entity itself, except where a point is wanted anyway.
+      if (this.app.measure.pointToPoint) continue;
+      for (const p of entityPoints(e)) {
+        const q = at([sk.points[p].x, sk.points[p].y]);
+        if (Math.hypot(q[0] - sx, q[1] - sy) < 6) return { kind: "feature", id, sub: p };
+      }
+    }
+    return { kind: "feature", id, ...(sub ? { sub } : {}) };
+  }
+
   private selectionCollectingPM() {
     const k = this.app.pm?.kind;
-    return k === "fillet" || k === "chamfer" || this.app.isFieldPM() || this.app.measureOpen;
+    return k === "fillet" || k === "chamfer" || this.app.isFieldPM();
   }
 
   /** Apply PropertyManager selection filters (e.g. fillet wants edges/faces). */

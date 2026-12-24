@@ -319,6 +319,7 @@ const SCENARIOS = {
   assembly: { file: script("assembly.js"), seed: assemblyFiles },
   configurations: { file: script("configurations.js") },
   massprops: { file: script("massprops.js"), seed: assemblyFiles },
+  measure: { file: script("measure.js"), seed: assemblyFiles },
   drawing: { file: script("drawing.js"), seed: () => ["corpus/block-hole.ocpart"] },
   tabs: { file: script("tabs.js"), seed: assemblyFiles },
   "drawing-views": { file: script("drawing-views.js"), seed: () => ["corpus/block-hole.ocpart", ...assemblyFiles()] },

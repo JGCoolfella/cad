@@ -764,10 +764,13 @@ a.dirty = false;
 
 try {
 // ---------------------------------------------------------------- 6. G1c
-// The Mass Properties dialog of 5h is still open: close it (keys go to dialogs first).
+// The Mass Properties panel of 5h is still open (it is modeless since H1b): Esc clears the
+// selection first, then closes it.
+if (a.selection.length) key("Escape");
+await wait(100);
 key("Escape");
 await wait(150);
-check("G1c: no dialog left open", !el(".modal"));
+check("G1c: no dialog left open", !el(".modal") && !el("[data-mass-panel]"));
 // On copies of the corpus parts in target/g1c/: bracket-pins built from them.
 const G2 = `${cwd}/target/g1c`;
 for (const n of ["plate", "pin"]) await inv("app_write_text", { path: `${G2}/${n}.ocpart`, text: corpusText[n] });

@@ -68,6 +68,7 @@ import {
   type Scope,
 } from "../core/configurations";
 import { UNIT_INFO } from "../core/units";
+import { MeasureTool, type Sight } from "./measureTool";
 
 const SYSTEM_DEFAULTS = collectDefaults(SYSTEM_PAGES);
 
@@ -85,13 +86,15 @@ export type SelItem =
   | { kind: "vertex"; id: number; body?: number }
   | { kind: "plane"; id: string }
   | { kind: "origin" }
-  | { kind: "feature"; id: Id }
+  // `sub`: one entity or point of a sketch, for Measure (H1b).
+  | { kind: "feature"; id: Id; sub?: Id }
   | { kind: "skEntity"; id: Id }
   | { kind: "skPoint"; id: Id }
   | { kind: "skDim"; id: Id };
 
 export function selKey(s: SelItem): string {
   if (s.kind === "origin") return "origin";
+  if (s.kind === "feature" && s.sub) return `feature:${s.id}:${s.sub}`;
   return "body" in s && s.body !== undefined ? `${s.kind}:${s.body}:${s.id}` : `${s.kind}:${s.id}`;
 }
 
@@ -146,6 +149,10 @@ export interface ViewHooks {
   normalTo?: (frame: Frame, animate?: boolean) => void;
   leaveNormal?: (frame: Frame) => void;
   fit?: () => void;
+  /** Towards the viewer (Measure > Projected On > Screen). */
+  viewDir?: () => [number, number, number];
+  /** Where a click at (sx, sy) looks, for Point-to-Point: the point of `item`'s face there, or the line of sight. */
+  sight?: (sx: number, sy: number, item: SelItem) => Sight;
   orient?: (name: string) => void;
   /** The view re-expressed by a rigid transform, nothing moving on screen (Edit Part in
    * context: the camera enters or leaves the part's coordinates). */
@@ -718,6 +725,7 @@ export class App {
       }
       return;
     }
+    if (item && this.measure.pick(item)) return;
     if (!item) {
       if (mode === "replace") {
         this.selection = [];
@@ -733,7 +741,6 @@ export class App {
       } else if (i < 0) this.selection.push(item);
     }
     this.onSelectionChanged();
-    if (this.measureOpen) this.runMeasure();
     this.changed();
   }
 
@@ -1925,45 +1932,22 @@ export class App {
     this.filterOn = true;
     this.changed();
   }
-  /** Minimum distance between the first two measurable selections (kernel, exact). In an
-   * assembly every selected entity is measured at its placement (G1c). */
-  runMeasure() {
-    this.here.measureSelection();
+  /** Evaluate > Measure (H1b): `measureTool.ts`. One for the window: with another tab in front
+   * it measures there (M1). */
+  readonly measure = new MeasureTool(this);
+  get measureOpen() {
+    return this.measure.open;
   }
-
-  private measureSelection() {
-    if (this.asm) {
-      const seq = ++this.measureSeq;
-      this.asm
-        .measure(this.selection)
-        .then((r) => {
-          if (seq !== this.measureSeq) return;
-          this.asmMeasure = r;
-          this.changed();
-        })
-        .catch((e) => {
-          if (seq !== this.measureSeq) return;
-          this.asmMeasure = null;
-          this.flash(`Measure failed: ${(e as Error).message ?? e}`, "error");
-        });
-      return;
-    }
-    const mesh = this.result?.mesh;
-    const refs = this.selection
-      .map((s) =>
-        s.kind === "face" && mesh?.faces[s.id] ? { kind: "face" as const, sig: mesh.faces[s.id].sig } : s.kind === "edge" && mesh?.edges[s.id] ? { kind: "edge" as const, sig: mesh.edges[s.id].sig } : s.kind === "vertex" && mesh?.vertices[s.id] ? { kind: "vertex" as const, p: mesh.vertices[s.id] } : s.kind === "origin" ? { kind: "vertex" as const, p: [0, 0, 0] as [number, number, number] } : null,
-      )
-      .filter((r): r is NonNullable<typeof r> => !!r);
-    if (refs.length < 2) {
-      this.measureResult = null;
-      return;
-    }
-    const seq = ++this.measureSeq;
-    this.kernel.measure(this.activeFeatures(), refs.slice(0, 2)).then((r) => {
-      if (seq !== this.measureSeq) return;
-      this.measureResult = r;
-      this.changed();
-    });
+  set measureOpen(on: boolean) {
+    if (on) this.measure.start();
+    else this.measure.stop();
+  }
+  /** Evaluate > Mass Properties is open (it stays open while the user works, H1b, and shows
+   * the document in front). */
+  massPropsOpen = false;
+  /** What Measure says in an assembly (the check scripts read it). */
+  get asmMeasure() {
+    return this.asm ? this.measure.reply : null;
   }
 
   /** Edit Material: set the part material (undoable). */

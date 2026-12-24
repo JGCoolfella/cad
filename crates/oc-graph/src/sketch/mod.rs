@@ -170,6 +170,37 @@ fn seg_world(s: &Seg, f: &Frame) -> Segment {
     }
 }
 
+/// One sketch entity in world coordinates on frame `f` (Evaluate > Measure, H1b): its curve,
+/// as a profile would build it, or `Err` with the place of a point entity (`id` may also be a
+/// sketch point's). `None`: the sketch has no such entity or point.
+pub fn entity_curve(g: &Geo, id: &str, f: &Frame) -> Option<Result<Segment, P3>> {
+    let Some(e) = g.entities.get(id) else { return g.points.get(id).map(|p| Err(to_world(f, *p))) };
+    if e.points().iter().any(|p| !g.points.contains_key(*p)) {
+        return None;
+    }
+    let seg = match &e.kind {
+        Kind::Point { p } => return Some(Err(to_world(f, g.p(p)))),
+        Kind::Line { p1, p2 } => Seg::Line { a: g.p(p1), b: g.p(p2) },
+        Kind::Circle { c, r } => Seg::Circle { c: g.p(c), r: *r },
+        Kind::Arc { c, p1, p2 } => {
+            let a = g.arc(c, p1, p2);
+            if a.sweep >= std::f64::consts::TAU {
+                return Some(Ok(seg_world(&Seg::Circle { c: a.c, r: a.r }, f)));
+            }
+            Seg::Arc { a: g.p(p1), b: v2::add(a.c, v2::from_angle(a.a1, a.r)), mid: a.mid }
+        }
+        Kind::Ellipse { c, a, q } => {
+            let e = g.ellipse(c, a, q);
+            Seg::Ellipse { c: e.c, u: e.u, ra: e.ra, rb: e.rb }
+        }
+        Kind::Spline { pts } => {
+            let pts = spline_through(&pts.iter().map(|p| g.p(p)).collect::<Vec<_>>(), 16);
+            return Some(Ok(Segment::Spline { points: pts.into_iter().map(|p| to_world(f, p)).collect() }));
+        }
+    };
+    Some(Ok(seg_world(&seg, f)))
+}
+
 /// A region in world coordinates on frame `f`.
 pub fn region_world(r: &Region, f: &Frame) -> oc_kernel::Region {
     let wire = |l: &profile::Loop| Wire::new(l.segs.iter().map(|s| seg_world(s, f)).collect());

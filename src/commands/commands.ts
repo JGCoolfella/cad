@@ -9,6 +9,7 @@ import type { App } from "../app/app";
 import type { Viewport } from "../render/viewport";
 import type { SketchTool } from "../sketch/editor";
 import type { RelationType } from "../core/types";
+import type { ArcMode } from "../app/measure";
 import { assembliesAvailable, assembliesNote, invoke, isNative, isTauri } from "../native/tauri";
 
 export interface Command {
@@ -143,6 +144,9 @@ function setTool(c: Ctx, t: SketchTool | null) {
 }
 
 const todo = (id: string, label: string, icon?: string, tip?: string): Command => ({ id, label, icon, tip: tip ?? label, run: () => {}, todo: true });
+
+const measureArc = (id: string, label: string, mode: ArcMode, icon: string, tip: string): Command => ({ id, label, icon, tip, run: (c) => c.app.setOpt("measure.arc", mode), enabled: (c) => c.app.measure.exact && !c.app.measure.pointToPoint, checked: (c) => c.app.measure.arc === mode });
+const measureProject = (id: string, label: string, mode: "none" | "screen" | "face", icon: string, tip: string): Command => ({ id, label, icon, tip, run: (c) => c.app.measure.project(mode), enabled: (c) => c.app.measure.exact, checked: (c) => c.app.measure.projectOn === mode });
 
 /** Drawings need the native engine (hidden-line removal): the desktop app and the browser
  * version, including its three.js fallback (the sheet is drawn on a 2D canvas). The
@@ -866,8 +870,29 @@ export const COMMANDS: Command[] = [
   todo("asm.newPart", "New Part", "part"),
   { id: "asm.smartMates", label: "SmartMates", icon: "mate", tip: "Mates components by dragging one onto another (Alt-drag), or from Move Component: double-click an entity, then click the one to mate it with.", run: (c) => { const s = c.app.asm; if (!s) return; if (!s.movePM) s.openMove(false); s.movePM!.smartMates = !s.movePM!.smartMates; if (!s.movePM!.smartMates) s.smart?.cancel(); c.app.changed(); }, enabled: inAsm, checked: (c) => !!c.app.asm?.movePM?.smartMates },
   // ------------------------------------------------------------ evaluate / tools
-  { id: "eval.measure", label: "Measure", icon: "measure", tip: "Calculates distance, length, surface area, angle, circles and XYZ location of selected entities.", run: (c) => { c.app.measureOpen = !c.app.measureOpen; if (c.app.measureOpen) c.app.runMeasure(); c.app.changed(); }, checked: (c) => c.app.measureOpen },
-  { id: "eval.massProps", label: "Mass Properties", icon: "massProps", tip: "Displays the mass properties of the part or assembly: mass, centre of mass, moments and principal axes of inertia.", run: (c) => c.ui.showMassProps() },
+  { id: "eval.measure", label: "Measure", icon: "measure", tip: "Calculates distance, length, surface area, angle, circles and XYZ location of selected entities.", run: (c) => { c.app.measureOpen = !c.app.measureOpen; c.app.changed(); }, checked: (c) => c.app.measureOpen },
+  // The Measure dialog's toolbar and context menu (H1b); arc conditions, projection and
+  // points need the native engine (greyed in the Electron app).
+  measureArc("measure.centerToCenter", "Center to Center", "center", "measCenter", "Measures arcs and circles from their centres."),
+  measureArc("measure.minimum", "Minimum Distance", "minimum", "measMin", "Measures arcs and circles from their nearest points."),
+  measureArc("measure.maximum", "Maximum Distance", "maximum", "measMax", "Measures arcs and circles from their farthest points."),
+  measureArc("measure.custom", "Custom Distance", "custom", "measCustom", "Sets the condition of each arc or circle."),
+  { id: "measure.units", label: "Units/Precision", icon: "measUnits", tip: "Shows the measurements in the document's units, or in units and with decimals of your own.", run: (c) => { c.app.measure.dialog = "units"; c.app.changed(); } },
+  { id: "measure.xyz", label: "Show XYZ Measurements", icon: "measXyz", tip: "Shows dX, dY and dZ between the measured items in the graphics area.", run: (c) => c.app.setOpt("measure.xyz", !c.app.measure.showXYZ), checked: (c) => c.app.measure.showXYZ },
+  { id: "measure.pointToPoint", label: "Point-to-Point", icon: "measPoint", tip: "Measures between two points clicked on the model. They snap to ends, midpoints, centres and quadrant points.", run: (c) => c.app.measure.setPointToPoint(!c.app.measure.pointToPoint), enabled: (c) => c.app.measure.exact, checked: (c) => c.app.measure.pointToPoint },
+  measureProject("measure.projNone", "None", "none", "measProject", "Measures in space."),
+  measureProject("measure.projScreen", "Screen", "screen", "measScreen", "Projects the measurement on the screen."),
+  measureProject("measure.projFace", "Select Face/Plane", "face", "measFace", "Projects the measurement on a planar face or plane that you select."),
+  { id: "measure.history", label: "Measurement History", icon: "measHistory", tip: "Lists the measurements made in this session.", run: (c) => { c.app.measure.dialog = "history"; c.app.changed(); } },
+  todo("measure.sensor", "Create Sensor", "measSensor", "Creates a sensor that warns when the measurement changes."),
+  { id: "measure.callouts", label: "Show Callouts", icon: "measCallout", tip: "Shows or hides the measurements in the graphics area.", run: (c) => c.app.setOpt("measure.callouts", !c.app.measure.showCallouts), checked: (c) => c.app.measure.showCallouts },
+  todo("measure.quickCopy", "Quick Copy Setting", "measCopy", "Chooses what a click on a value copies."),
+  { id: "measure.fontUp", label: "Increase Font Size", icon: "fontUp", run: (c) => c.app.setOpt("measure.fontSize", Math.min(28, c.app.measure.fontSize + 1)), enabled: (c) => c.app.measure.fontSize < 28 },
+  { id: "measure.fontDown", label: "Decrease Font Size", icon: "fontDown", run: (c) => c.app.setOpt("measure.fontSize", Math.max(9, c.app.measure.fontSize - 1)), enabled: (c) => c.app.measure.fontSize > 9 },
+  { id: "measure.pin", label: "Keep Visible", icon: "pin", tip: "Keeps Measure open when Esc is pressed.", run: (c) => c.app.setOpt("measure.pin", !c.app.measure.pinned), checked: (c) => c.app.measure.pinned },
+  { id: "measure.select", label: "Select", icon: "select", tip: "Selects without measuring, until the Measure dialog is clicked.", run: (c) => c.app.measure.suspend(), checked: (c) => !c.app.measure.active },
+  { id: "measure.clear", label: "Clear Selections", run: (c) => c.app.measure.clear() },
+  { id: "eval.massProps", label: "Mass Properties", icon: "massProps", tip: "Displays the mass properties of the part or assembly: mass, centre of mass, moments and principal axes of inertia.", run: (c) => c.ui.showMassProps(), checked: (c) => c.app.massPropsOpen },
   // H1a audit: the plan's H1d and H1c.
   todo("eval.sectionProps", "Section Properties", "section", "Evaluates section properties for faces and sketches that lie in parallel planes."),
   todo("asm.clearance", "Clearance Verification", "intersect", "Checks the clearance between selected components."),

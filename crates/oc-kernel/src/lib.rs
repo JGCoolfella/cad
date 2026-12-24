@@ -98,6 +98,12 @@ pub trait Kernel {
     fn offset(&self, body: &Self::Body, distance: f64) -> KResult<Op<Self::Body>>;
     /// Rigid motion or reflection; every face's image is `Modified`.
     fn transform(&self, body: &Self::Body, t: &Transform) -> KResult<Op<Self::Body>>;
+    /// One curve as a body with a single edge: sketch entities, for queries ([`Self::distance`],
+    /// [`Self::topology`]; Evaluate > Measure, H1b). Built as in a profile.
+    fn curve(&self, s: &Segment) -> KResult<Self::Body>;
+    /// A planar region as a body with a single face, for queries (a reference plane is a
+    /// square of it, H1b). Built as in a profile.
+    fn planar_face(&self, r: &Region) -> KResult<Self::Body>;
     /// Group bodies into one multi-body result without merging them (body `k` is
     /// argument `k`).
     fn compound(&self, bodies: &[&Self::Body]) -> KResult<Op<Self::Body>>;

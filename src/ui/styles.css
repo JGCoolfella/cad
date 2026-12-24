@@ -466,11 +466,34 @@ table.units tr.sec td { font-weight: 600; background: #fafafa; }
 .sel-box.active { background: #cfe3ff; border-color: #4f8fe6; }
 .pm-sub { margin: 6px 0 2px; color: var(--muted, #666); font-size: 12px; }
 
-/* Measure dialog (floats over the graphics area, top right). */
-.measure { position: absolute; top: 48px; right: 60px; width: 260px; background: #fff; border: 1px solid var(--border); box-shadow: 0 3px 12px rgba(0,0,0,0.18); z-index: 30; font-size: 12px; }
-.measure-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: #eef1f5; border-bottom: 1px solid var(--border); font-weight: 600; }
-.measure-head button { margin-left: auto; border: none; background: none; cursor: pointer; }
-.measure-body { padding: 6px 8px; line-height: 1.6; }
+/* Windows over the graphics area that leave the app usable (Measure, Mass Properties). */
+.floating { position: absolute; top: 48px; right: 60px; background: #fff; border: 1px solid var(--border); box-shadow: 0 3px 12px rgba(0,0,0,0.18); z-index: 30; font-size: 12px; }
+.floating-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: #eef1f5; border-bottom: 1px solid var(--border); font-weight: 600; cursor: move; user-select: none; }
+.floating-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.floating-head button { border: none; background: none; cursor: pointer; }
+.mass-panel { right: auto; left: 12px; width: 630px; max-width: calc(100% - 24px); max-height: calc(100% - 60px); display: flex; flex-direction: column; resize: both; overflow: hidden; }
+.mass-panel > .massprops { padding: 8px 10px; overflow: auto; }
+.mp-stale { padding: 4px 8px; background: #fff3cd; border: 1px solid #d9b84a; }
+.massprops pre.stale { color: #9a9a9a; }
+.measure { width: 348px; }
+.measure.idle .measure-items, .measure.idle .measure-body { opacity: 0.55; }
+.measure-tools { display: flex; flex-wrap: wrap; gap: 1px; padding: 3px 4px; border-bottom: 1px solid var(--border2); }
+.mt { display: inline-flex; align-items: center; border: 1px solid transparent; background: none; padding: 2px; border-radius: 2px; cursor: pointer; }
+.mt:hover { background: var(--btn-on); }
+.mt.on { background: var(--btn-on); border-color: var(--border); }
+.mt.disabled { opacity: 0.35; cursor: default; }
+.mt .arrow { font-size: 9px; padding-left: 1px; }
+.mdrop { position: relative; }
+.mdrop-list { position: absolute; top: 100%; left: 0; background: #fff; border: 1px solid #b9b9b9; box-shadow: 2px 3px 10px rgba(0,0,0,0.18); padding: 3px 0; min-width: 190px; z-index: 40; }
+.mdrop-list .mi:not(.disabled):hover { background: var(--btn-on); }
+.measure-custom { display: flex; flex-direction: column; gap: 3px; padding: 5px 8px; border-bottom: 1px solid var(--border2); }
+.measure-custom label { display: flex; justify-content: space-between; }
+.measure-items { min-height: 22px; max-height: 108px; overflow: auto; padding: 2px 8px; border-bottom: 1px solid var(--border2); background: #f4f8ff; }
+.measure-note { padding: 4px 8px 0; color: var(--muted); }
+.measure-body { padding: 6px 8px; line-height: 1.6; user-select: text; }
+.measure-units .row { margin: 3px 0; }
+.mh-item { padding: 5px 0; border-bottom: 1px solid var(--border2); }
+.mh-item .sub { font-weight: 600; }
 
 /* Selection Filter toolbar (F5) and Select Other list. */
 .filterbar { position: absolute; top: 40px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; background: #f4f6f9; border: 1px solid var(--border); padding: 2px; z-index: 25; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }

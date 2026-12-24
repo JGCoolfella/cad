@@ -71,7 +71,7 @@ fn part_commands() {
     let faces = h["mesh"]["faces"].as_array().unwrap();
     let (a, b) = (&faces[0]["sig"], &faces[1]["sig"]);
     let d = json(&mut e, "engine_measure", json!({ "features": f, "refs": [{ "kind": "face", "sig": a }, { "kind": "face", "sig": b }] }));
-    assert!(d["distance"].as_f64().is_some(), "{d}");
+    assert!(d["distance"]["distance"].as_f64().is_some(), "{d}");
     let frame = json!({ "origin": [0, 0, 0], "x": [1, 0, 0], "y": [0, 1, 0], "normal": [0, 0, 1] });
     let c = json(&mut e, "engine_convert", json!({ "features": f, "frame": frame, "edges": [], "faces": [a] }));
     assert!(!c.as_array().unwrap().is_empty());

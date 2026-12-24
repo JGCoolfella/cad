@@ -191,6 +191,20 @@ version 1 and 2 files).
   turns the reply into the dialog's text (units, decimals, notation) and the Override
   dialog's entries into the canonical override (`src/ui/MassPropsDialog.tsx`,
   `MassPropsOptions.tsx`).
+- **Measure (H1b):** `oc_engine::measure` answers `engine_measure` and `asm_measure`. Each
+  item (`MeasureRef`: a face, edge or vertex of the part by its signature, one of an
+  occurrence, a plane, axis or coordinate system, an entity of a sketch with the part of the
+  sketch that defines it, or a point snapped on any of them) becomes a located entity: an
+  exact body (sketch entities by `Kernel::curve`) or an unbounded plane or line (for a
+  kernel distance, a `planar_face` or line large enough to hold the nearest point), placed in the world for an assembly. From there parts and
+  assemblies are one path: values of each item, the pair (closed forms between centres,
+  parallel circles and cylinders, else `Kernel::distance`), projection and totals, in mm and
+  rad. The webview keeps the tool in `App.measure` (`src/app/measureTool.ts`): it turns the
+  selection into references, asks again when the selection, an option or the model changes
+  (one request at a time), and keeps the session's history; `src/app/measure.ts` makes the
+  text (units, precision), `src/ui/MeasureDialog.tsx` shows it, `src/render/measureOverlay.ts`
+  draws the callouts on the 2D overlay. The Electron app's frozen engine gives only a minimum
+  distance: its client builds the same reply from the entities' signatures (`legacyReply`).
 - `crates/oc-kernel-occt` implements it on OCCT 8.0.1 through a `cxx` bridge
   (`src/ffi.rs`) and a C++ shim (`cpp/`); OCCT is linked from the install named by
   `OCCT_DIR` (`build-occt.cmd`/`.sh`), statically for tests, shared for shipping
@@ -479,8 +493,8 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   (`placed_body`; entities found on them by geometry, since the kernel may renumber a
   transformed body). Interference Detection pre-screens pairs by world bounding boxes and
   computes the exact B-rep common of each candidate pair with its volume; the common
-  bodies are drawn with `BodyRole::Highlight`. Measure measures picked entities on the
-  placed bodies. Mass Properties (`oc_engine::mass::assembly`, H1a) integrates each
+  bodies are drawn with `BodyRole::Highlight`. Measure (`oc_engine::measure`, H1b) places each
+  measured entity and then runs the same code as for a part (below). Mass Properties (`oc_engine::mass::assembly`, H1a) integrates each
   distinct part once, applies its density and its own override, places each occurrence's
   `Inertial` and combines the included ones exactly.
   Dragging moves within the null space of the mate Jacobian (an explicit basis from the
@@ -569,6 +583,9 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   (`app.doc`, `app.asm`, `app.drw`, `app.selection`, `app.pm`, …; `DocumentFields`) are
   accessors onto the active one: the front tab's, or the part it edits in context. A new
   per-document field goes in `DocumentFields`; a field of the application stays in `App`.
+  Measure (`App.measure`) and Mass Properties (`App.massPropsOpen`) belong to the window:
+  they stay open and show the document in front. An answer keeps the document it is of, so
+  another tab's is never shown; over a drawing they are hidden until H2c.
 - **Work that outlives a switch** runs on `app.at(document)` (`app.here`: the one active
   now), a proxy of the app whose document fields are that document's; everything else reads
   and writes the app itself. Sessions hold it as their `app`, so an answer lands in the

@@ -198,6 +198,32 @@ try {
   const openModel = all(".ctx .mi").find((m) => m.textContent.trim() === "Open Part/Assembly");
   if (openModel) mouse(openModel, "click");
   check("Open Part/Assembly: the tab of the view's part", !!openModel && (await until(() => front() === "plate")) && docs.tabs.length === 3, labels());
+  // Measure and Mass Properties belong to the window: they show the document in front (H1b).
+  a.clearSelection();
+  a.measureOpen = true;
+  a.massPropsOpen = true;
+  a.select({ kind: "face", id: 0 });
+  const measured = () => el("[data-measure-lines]")?.textContent ?? "";
+  const mass = () => /Mass = [^\n]*/.exec(el("[data-mass-text]")?.textContent ?? "")?.[0];
+  const titles = () => [".measure", "[data-mass-panel]"].map((s) => el(`${s} .floating-title`)?.textContent).join();
+  const both = () => until(() => !!a.measure.reply?.items[0] && !!mass());
+  await both();
+  const ofPart = [titles(), measured(), mass()].join("|");
+  check("evaluate: the part's", titles() === "Measure - plate,Mass Properties - plate" && measured().includes("Area"), ofPart);
+  await click("pins");
+  check("evaluate: another tab: its name, and nothing measured of the part's", titles() === "Measure - pins,Mass Properties - pins" && !a.measure.reply?.items.length && !measured().includes("Area"), [titles(), measured()]);
+  a.select({ kind: "face", id: 0, body: S.occurrences().findIndex((o) => o.path[0] === pinId) });
+  await both();
+  check("evaluate: the assembly's", measured().includes("Area") && ![measured(), mass()].some((x) => ofPart.includes(x)), [measured(), mass(), ofPart]);
+  await click(drwTab);
+  check("evaluate: not over a drawing", a.measureOpen && !el(".measure") && !el("[data-mass-panel]"));
+  await click("plate");
+  await both();
+  check("evaluate: the part's again, with its selection", a.selection.length === 1 && [titles(), measured(), mass()].join("|") === ofPart, [titles(), measured(), mass()]);
+  a.measureOpen = false;
+  a.massPropsOpen = false;
+  for (const d of docs.tabs) d.selection = [];
+  a.changed();
 
   // ---------------------------------------------------------------- 3. from the assembly
   await click("pins");

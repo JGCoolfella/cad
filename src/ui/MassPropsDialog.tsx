@@ -2,24 +2,41 @@
  * Evaluate > Mass Properties (H1a), parts and assemblies: every value exact on the B-rep
  * (`oc_engine::mass`), shown as SOLIDWORKS lays it out (`src/app/massProps.ts`), with its
  * Options and Override Mass Properties dialogs (`MassPropsOptions.tsx`).
+ *
+ * It stays open while the user selects and edits (H1b): the Selected items follow the
+ * selection, and values that no longer match it or the model are marked until Recalculate.
  */
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import type { App } from "../app/app";
 import type { Id } from "../core/types";
 import { MATERIALS, materialByName } from "../core/materials";
 import { activeConfiguration } from "../core/configurations";
 import { frameAxes, isEmptyOverride, massReport, massSettings, type MassOptions, type MassOverride, type MassValues, type OverrideContext } from "../app/massProps";
-import { Dialog } from "./Dialogs";
+import { FloatingPanel } from "./FloatingPanel";
 import { MassOptionsDialog, OverrideDialog } from "./MassPropsOptions";
 
 type Result = { values: MassValues | null; text: string; count?: number } | "loading" | string;
 
-/** Instances selected beforehand (FeatureManager or graphics area): the Selected items. */
+/** The selected instances (FeatureManager or graphics area): the Selected items. */
 function selectedInstances(app: App): Id[] {
   const s = app.asm;
   if (!s) return [];
   const ids = app.selection.flatMap((x) => (x.kind === "feature" ? [x.id] : "body" in x && x.body !== undefined ? [s.instanceOfOccurrence(x.body) ?? ""] : []));
   return [...new Set(ids)].filter((id) => s.doc.instances.some((i) => i.id === id));
+}
+
+const results = new WeakMap<object, number>();
+let resultCount = 0;
+
+/** What the values depend on apart from the dialog's own settings: when it is not what they
+ * were calculated from, they are out of date. */
+function modelState(app: App): string {
+  const s = app.asm;
+  if (s) return JSON.stringify([selectedInstances(app), s.doc.massOverride ?? null, s.occurrences().map((o) => [o.path, o.mesh, o.world, o.hidden])]);
+  const r = app.result;
+  if (r && !results.has(r)) results.set(r, ++resultCount);
+  return JSON.stringify([r ? results.get(r) : 0, app.doc.massOverride ?? null, app.doc.material ?? null, app.docProp("material.density") ?? null, activeConfiguration(app.doc).name]);
 }
 
 /** The text in a print dialog of its own. */
@@ -67,7 +84,10 @@ export function MassPropsDialog({ app, onClose }: { app: App; onClose: () => voi
   const systems = asm ? [] : app.doc.features.filter((f) => f.type === "coordsys" && app.result?.csys?.[f.id]).map((f) => ({ id: f.id, name: f.name }));
   const [csys, setCsys] = useState<Id | null>(null);
   const [hidden, setHidden] = useState(app.opt("asm.massIncludeHidden") !== false);
-  const [selected, setSelected] = useState<Id[]>(() => selectedInstances(app));
+  const selected = selectedInstances(app);
+  const state = modelState(app);
+  /** The state the shown values were calculated from. */
+  const [calculated, setCalculated] = useState(state);
   const [r, setR] = useState<Result>("loading");
   const config = activeConfiguration(asm ? asm.doc : app.doc).name;
   const override: MassOverride | undefined = asm ? asm.doc.massOverride : app.doc.massOverride;
@@ -94,6 +114,7 @@ export function MassPropsDialog({ app, onClose }: { app: App; onClose: () => voi
   useEffect(() => {
     let live = true;
     setR("loading");
+    setCalculated(state);
     const name = asm ? asm.name : app.doc.name;
     const head = { name, config, csys: systems.find((s) => s.id === csys)?.name ?? null };
     const run = async (): Promise<Result> => {
@@ -122,7 +143,7 @@ export function MassPropsDialog({ app, onClose }: { app: App; onClose: () => voi
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [app, csys, hidden, selected, tick, settings]);
+  }, [app, csys, hidden, tick, settings]);
 
   const text = typeof r === "object" ? r.text : "";
   const ctx = async (): Promise<OverrideContext> => {
@@ -142,97 +163,114 @@ export function MassPropsDialog({ app, onClose }: { app: App; onClose: () => voi
     recalc();
   };
   const native = typeof r === "object" && !!r.values;
+  const stale = r !== "loading" && state !== calculated;
+  const remove = (id: Id) => {
+    app.selection = app.selection.filter((x) => (x.kind === "feature" ? x.id !== id : !("body" in x) || x.body === undefined || asm?.instanceOfOccurrence(x.body) !== id));
+    app.changed();
+  };
 
   return (
-    <Dialog title="Mass Properties" onClose={sub ? () => {} : onClose} wide>
-      <div className="massprops" data-mass={asm ? "asm" : "part"} {...(asm ? { "data-mass-asm": "" } : {})}>
-        <div className="row mp-tools">
-          <button className="btn" disabled={!text} onClick={() => printText(`Mass properties of ${asm ? asm.name : app.doc.name}`, text)}>
-            Print...
-          </button>
-          <button className="btn" disabled={!text} onClick={() => copyText(text).then(() => app.flash("Mass properties copied to the clipboard"))}>
-            Copy to Clipboard
-          </button>
-          <button className="btn" data-mass-options="" onClick={() => setSub("options")}>
-            Options...
-          </button>
-          <button className="btn" data-mass-override="" disabled={!native || (asm ? selected.length > 0 : false)} title={asm && selected.length ? "Not available for selected components" : undefined} onClick={() => setSub("override")}>
-            Override Mass Properties...
-          </button>
-          <button className="btn" onClick={recalc}>
-            Recalculate
-          </button>
-        </div>
-        <div className="mp-grid">
-          <div>
-            <div className="sub">Selected items:</div>
-            <div className="mp-list" data-mass-selected="">
-              {asm ? (
-                selected.length ? (
-                  selected.map((id) => (
-                    <div key={id} className="mp-item">
-                      {asm.doc.instances.find((i) => i.id === id)?.name ?? id}
-                      <button className="btn small" title="Remove" onClick={() => setSelected(selected.filter((x) => x !== id))}>
-                        ✕
-                      </button>
-                    </div>
-                  ))
+    <>
+      <FloatingPanel className="mass-panel" icon="massProps" title={`Mass Properties - ${app.docName()}`} data-mass-panel="" onMouseDown={(e) => e.stopPropagation()} onClose={onClose}>
+        <div className="massprops" data-mass={asm ? "asm" : "part"} {...(asm ? { "data-mass-asm": "" } : {})}>
+          <div className="row mp-tools">
+            <button className="btn" disabled={!text} onClick={() => printText(`Mass properties of ${asm ? asm.name : app.doc.name}`, text)}>
+              Print...
+            </button>
+            <button className="btn" disabled={!text} onClick={() => copyText(text).then(() => app.flash("Mass properties copied to the clipboard"))}>
+              Copy to Clipboard
+            </button>
+            <button className="btn" data-mass-options="" onClick={() => setSub("options")}>
+              Options...
+            </button>
+            <button className="btn" data-mass-override="" disabled={!native || (asm ? selected.length > 0 : false)} title={asm && selected.length ? "Not available for selected components" : undefined} onClick={() => setSub("override")}>
+              Override Mass Properties...
+            </button>
+            <button className={`btn ${stale ? "primary" : ""}`} data-mass-recalc="" onClick={recalc}>
+              Recalculate
+            </button>
+          </div>
+          {stale && (
+            <div className="mp-stale" data-mass-stale="">
+              {asm ? "The selection or the assembly has changed" : "The part has changed"}: these values are out of date. Click Recalculate.
+            </div>
+          )}
+          <div className="mp-grid">
+            <div>
+              <div className="sub">Selected items:</div>
+              <div className="mp-list" data-mass-selected="">
+                {asm ? (
+                  selected.length ? (
+                    selected.map((id) => (
+                      <div key={id} className="mp-item">
+                        {asm.doc.instances.find((i) => i.id === id)?.name ?? id}
+                        <button className="btn small" title="Remove" onClick={() => remove(id)}>
+                          ✕
+                        </button>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="muted">{asm.name} (the whole assembly)</div>
+                  )
                 ) : (
-                  <div className="muted">{asm.name} (the whole assembly)</div>
-                )
-              ) : (
-                <div className="muted">{app.doc.name} (the whole part)</div>
-              )}
+                  <div className="muted">{app.doc.name} (the whole part)</div>
+                )}
+              </div>
+            </div>
+            <div className="mp-checks">
+              <label className={`chk ${asm ? "" : "disabled"}`}>
+                <input type="checkbox" data-mass-hidden="" disabled={!asm} checked={asm ? hidden : true} onChange={(e) => setHidden(e.target.checked)} /> Include hidden bodies/components
+              </label>
+              <label className="chk disabled" title="Not yet available">
+                <input type="checkbox" disabled /> Create Center of Mass feature
+              </label>
+              <label className="chk disabled" title="Not yet available">
+                <input type="checkbox" disabled /> Show weld bead mass
+              </label>
+              <label className="row">
+                Report coordinate values relative to:
+                <select data-mass-csys="" value={csys ?? ""} onChange={(e) => setCsys(e.target.value || null)}>
+                  <option value="">-- default --</option>
+                  {systems.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
           </div>
-          <div className="mp-checks">
-            <label className={`chk ${asm ? "" : "disabled"}`}>
-              <input type="checkbox" data-mass-hidden="" disabled={!asm} checked={asm ? hidden : true} onChange={(e) => setHidden(e.target.checked)} /> Include hidden bodies/components
-            </label>
-            <label className="chk disabled" title="Not yet available">
-              <input type="checkbox" disabled /> Create Center of Mass feature
-            </label>
-            <label className="chk disabled" title="Not yet available">
-              <input type="checkbox" disabled /> Show weld bead mass
-            </label>
-            <label className="row">
-              Report coordinate values relative to:
-              <select data-mass-csys="" value={csys ?? ""} onChange={(e) => setCsys(e.target.value || null)}>
-                <option value="">-- default --</option>
-                {systems.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          {r === "loading" ? (
+            <p>Calculating…</p>
+          ) : typeof r === "string" ? (
+            <p className="err">{r}</p>
+          ) : !r.text ? (
+            <p>No solid bodies.</p>
+          ) : (
+            <>
+              {asm && <div className="row muted">{r.count} components</div>}
+              <pre data-mass-text="" className={stale ? "stale" : undefined}>{r.text}</pre>
+            </>
+          )}
         </div>
-        {r === "loading" ? (
-          <p>Calculating…</p>
-        ) : typeof r === "string" ? (
-          <p className="err">{r}</p>
-        ) : !r.text ? (
-          <p>No solid bodies.</p>
-        ) : (
-          <>
-            {asm && <div className="row muted">{r.count} components</div>}
-            <pre data-mass-text="">{r.text}</pre>
-          </>
-        )}
-      </div>
-      {sub === "options" && (
-        <MassOptionsDialog
-          app={app}
-          units={units}
-          onClose={(changed) => {
-            setSub(null);
-            if (changed) recalc();
-          }}
-        />
+      </FloatingPanel>
+      {createPortal(
+        <>
+          {sub === "options" && (
+            <MassOptionsDialog
+              app={app}
+              units={units}
+              onClose={(changed) => {
+                setSub(null);
+                if (changed) recalc();
+              }}
+            />
+          )}
+          {sub === "override" && <OverrideDialog load={ctx} current={override} axes={systems.map((s) => ({ ...s, axes: axesOf(s.id)! }))} onClose={() => setSub(null)} onApply={setOverride} />}
+        </>,
+        document.body,
       )}
-      {sub === "override" && <OverrideDialog load={ctx} current={override} axes={systems.map((s) => ({ ...s, axes: axesOf(s.id)! }))} onClose={() => setSub(null)} onApply={setOverride} />}
-    </Dialog>
+    </>
   );
 }
 

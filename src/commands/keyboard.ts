@@ -120,6 +120,21 @@ export function handleKey(e: KeyboardEvent, ctx: Ctx): boolean {
       app.changed();
       return true;
     }
+    if (app.measure.pickingProjection) {
+      app.measure.pickingProjection = false;
+      app.changed();
+      return true;
+    }
+    if (app.measureOpen && !app.measure.pinned) {
+      app.measureOpen = false;
+      app.changed();
+      return true;
+    }
+    if (app.massPropsOpen && !app.selection.length) {
+      app.massPropsOpen = false;
+      app.changed();
+      return true;
+    }
     app.clearSelection();
     return true;
   }

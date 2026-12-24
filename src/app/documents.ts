@@ -8,7 +8,6 @@
  */
 import type { AssemblySession } from "../assembly/session";
 import type { ContextEntry } from "../assembly/context";
-import type { AsmMeasureReply } from "../assembly/types";
 import type { DrawingSession } from "../drawing/session";
 import type { SheetDialogState } from "../drawing/DrawingPM";
 import type { GeomRef, Id, PartDocument, RebuildResult } from "../core/types";
@@ -82,12 +81,6 @@ export class DocumentFields {
   equationResults: { values: Record<string, number>; errors: Record<string, string> } = { values: {}, errors: {} };
   /** Entities under the cursor offered by Select Other (right-click > Select Other). */
   selectOther: { x: number; y: number; items: SelItem[] } | null = null;
-  /** Measure dialog (Evaluate > Measure) is open: selections are measured. */
-  measureOpen = false;
-  measureResult: { distance: number; p1: [number, number, number]; p2: [number, number, number] } | null = null;
-  /** Measure in an assembly (G1c): the selected entities at their occurrences' placements. */
-  asmMeasure: AsmMeasureReply | null = null;
-  measureSeq = 0;
   /** Tree item being renamed in place, and a counter that collapses all tree items. */
   renaming: Id | null = null;
   treeCollapse = 0;

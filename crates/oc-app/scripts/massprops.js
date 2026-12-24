@@ -52,9 +52,10 @@ const openDialog = async () => {
   return until(() => text().includes("Mass ="));
 };
 const closeDialog = async () => {
-  el(".modal-head button")?.click();
-  await wait(100);
+  el("[data-mass-panel] .floating-head button[title=Close]")?.click();
+  await until(() => !el("[data-mass-panel]"));
 };
+const stale = () => !!el("[data-mass-stale]");
 /** Waits for the text to change from `before` and to hold `want`. */
 const textWith = async (want, before = "") => {
   await until(() => text() !== before && text().includes(want));
@@ -115,7 +116,8 @@ try {
   check("options: kept as system options", a.opt("massProps.custom") === true && a.opt("massProps.mass") === "kg" && a.opt("massProps.notation") === "negative");
   a.setOpt("massProps.custom", false);
   a.setOpt("massProps.notation", "positive");
-  await click(".mp-tools .btn:nth-child(5)"); // Recalculate
+  check("part: another setting is not a change of the model", !stale());
+  await click("[data-mass-recalc]");
   t = await textWith("grams", t);
 
   // Override Mass Properties: a mass of 48 g doubles the moments of inertia.
@@ -156,6 +158,19 @@ try {
   await openDialog();
   t = text();
   check("override: reopened, still overridden", t.includes("Mass = 48.00 grams (user-overridden)"), t);
+  // Modeless (H1b): it stays open while the part is edited; the values are marked out of
+  // date until Recalculate.
+  check("modeless: up to date when opened, no modal window", !stale() && !el(".modal-bg"));
+  const block = a.doc.features.find((f) => f.type === "extrude");
+  a.checkpoint("Depth");
+  block.end1.depth = 20;
+  a.markDirty?.(block.id);
+  await a.rebuild();
+  await rebuilt();
+  check("modeless: an edit marks the values out of date, unchanged", await until(stale, 40) && text() === t && !!el("[data-mass-text].stale"), text().slice(0, 200));
+  await click("[data-mass-recalc]");
+  t = await textWith("Volume = 48000.00", t);
+  check("modeless: Recalculate", t.includes("Volume = 48000.00 cubic millimeters") && !stale(), t.slice(0, 300));
   await closeDialog();
   a.dirty = false;
 
@@ -171,15 +186,20 @@ try {
   check("assembly: the dialog opens", await openDialog(), text());
   t = text();
   check("assembly: three components, the parts' masses", !!el("[data-mass-asm]")?.textContent.includes("3 components") && t.includes(`Mass = ${(total * 1000).toFixed(2)} grams`), { t: t.slice(0, 400), total });
-  await closeDialog();
-  // Selected items: one pin.
+  // Selected items: one pin, selected while the panel is open.
+  check("assembly: up to date", !stale());
   a.select({ kind: "feature", id: "i2" });
-  await openDialog();
-  t = text();
+  await wait(100);
+  check("assembly: the list follows the selection; the values wait for Recalculate", stale() && text() === t && !!el("[data-mass-selected]")?.textContent.includes("pin"), el("[data-mass-selected]")?.textContent);
+  await click("[data-mass-recalc]");
+  t = await textWith("selected components", t);
   check("assembly: selected items", t.includes("Mass properties of selected components") && t.includes(`Mass = ${(parts.pin.mass * 1000).toFixed(2)} grams`) && !!el("[data-mass-selected]")?.textContent.includes("pin"), t.slice(0, 300));
   check("assembly: no override for selected components", !!el("[data-mass-override]")?.disabled);
   el("[data-mass-selected] .btn")?.click();
-  t = await textWith("3 components", t);
+  await wait(100);
+  check("assembly: removing it deselects it", !a.selection.length && stale());
+  await click("[data-mass-recalc]");
+  t = await textWith("Mass =", t);
   check("assembly: removing it gives the whole assembly", !t.includes("selected components") && !!el("[data-mass-asm]")?.textContent.includes("3 components"), t.slice(0, 200));
   // The assembly's own override.
   await click("[data-mass-override]");
