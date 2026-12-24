@@ -6578,4 +6578,26 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
       angle, unsigned deltas and trailing zeros as defaults; Mass Properties follows the
       selection; Esc clears the selection first); 7. Measure in drawings with H2c, reference
       geometry of components with the next assembly package, the rest when asked for.
-    - Released as 0.12.0.
+  - **Released as 0.12.0** (`b626d1d`). The hidden-line fix came after the runs above, so
+    these ran again on 0.12.0: Rust 394 passed, clippy, typecheck, vitest 260/260; every desktop
+    scenario, `dist:native:win` and `test:native:install` (20/20); Edge without `lod`, Firefox
+    `smoke` and `corpus`, `web:relink` (`oc-web.js` and `oc_web.wasm` identical). The only
+    failure was the check of `drawing-views.js` corrected above.
+    - The installer and the site were then built again from the release commit, since Help >
+      About shows it. On those builds: desktop `smoke`, `drawing`, `drawing-views`, `tabs`,
+      `fillets`, `measure`, `test:native:install`; Edge `smoke`, `corpus`, `drawing`,
+      `drawing-views`, `tabs`, `lod`; Firefox `smoke`, `picking`, `files`.
+    - Not run again: `test:wasm`, `test:web-engine` and `web:render-smoke` (no engine or
+      renderer code changed after they passed) and the Electron smoke (not released).
+    - Site checked live after the deploy: its files equal the build; a part with two fillet
+      radii and a shell, a drawing with the View Palette.
+    - **GitHub Actions does run,** which these notes denied. The block of 13 November had ended
+      by 0.5.0 (16 November). For every release from 0.5.0 to 0.11.0 the Release workflow built
+      the installer again from the tag and, 45 to 70 minutes later, replaced the one tested
+      here: same source, but `test:native:install` never ran on the published files. The same
+      will happen to 0.12.0. **Question to the owner:** keep the tested installer (the workflow
+      then leaves one that is already there), or publish GitHub's build and test that.
+    - The Engine workflow has failed on every push to `main` since 19 November at least. Today
+      it stops at clippy on Windows, Linux and macOS (Intel): `needless_range_loop` in
+      `crates/oc-mate/src/groups.rs:54`, which Rust 1.100 reports and 1.99.1 (here) does not, so
+      its tests never start. For macOS on Arm GitHub had no machine free.

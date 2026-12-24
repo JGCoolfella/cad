@@ -270,7 +270,7 @@ and hands-on knowledge. Items marked 🔍 were not confirmed in the official doc
 | Swept (sketch or circular profile, follow path / keep normal) and Lofted (boss + cut) | ✅ | Guide curves, start/end constraints, twist pending. Boundary pending. |
 | Hole Wizard: counterbore, countersink, hole, straight tap (ISO sizes and fits), custom sizing, blind/through/up to next; positions sketch | ✅ | ANSI sizes, tapered tap, cosmetic thread display pending. |
 | Advanced Hole, Thread, Cosmetic thread | ⬜ | |
-| Shell (faces to remove, thickness, outward; Multi-thickness Faces) | ✅ | With no face to remove the part becomes hollow and stays closed. Walls meet in sharp edges on both sides of every sharp edge (owner decision; parts up to 0.11.0 had rounded outer walls there). Walls thicker than an outer fillet get sharp inner edges (M5). Tangent faces with different thicknesses are an error (owner decision, 🔍). Error Diagnostics pending. |
+| Shell (faces to remove, thickness, outward; Multi-thickness Faces) | ✅ | With no face to remove the part becomes hollow and stays closed. Walls meet in sharp edges on both sides of every sharp edge (owner decision; parts up to 0.11.0 had rounded outer walls there). Walls thicker than an outer fillet get sharp inner edges (M5). Tangent faces with different thicknesses are an error (owner decision, 🔍), and so is a wall that runs from around a hole into the inside of a fillet (OVERHAUL_PLAN M5b). Error Diagnostics pending. |
 | Draft (neutral plane) | ✅ | Parting line / step draft pending. |
 | Rib (both/one side thickness, parallel or normal to sketch, auto material side, flip) | ✅ | Lines only; draft on ribs pending. |
 | Wrap, Dome, Intersect | ⬜ | |
