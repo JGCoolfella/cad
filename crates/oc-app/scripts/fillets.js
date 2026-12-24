@@ -160,7 +160,7 @@ check("multi radius: dimensions", a.doc.features.at(-1).radii?.[1] === 3);
 // Edit: the boxes hold what was picked; Delete takes the current item out.
 const multi = a.doc.features.at(-1).id;
 a.editFeature(multi);
-await previewed(() => {});
+await previewed(() => (shown = null)); // opened again: the same feature, another preview
 check("edit: the items are back", items("items").join() === "Edge<1>,Edge<2>" && !!el("[data-multi-radius]").checked, items("items"));
 document.querySelectorAll('[data-box="items"] .sel-item')[0].click();
 await wait(50);
@@ -274,7 +274,7 @@ await accept("vertex chamfer", BLOCK - (3 * 4 * 5) / 6);
   // Distance 1 is where the callout puts it: a corner of the new face.
   const f = a.doc.features.at(-1);
   a.editFeature(f.id);
-  await previewed(() => {});
+  await previewed(() => (shown = null)); // opened again: the same feature, another preview
   const own = a.previewResult.mesh.vertices.filter((p) => Math.hypot(p[0] - 60, p[1] - 40, p[2] - 10) < 5.001 && p.filter((x, i) => Math.abs(x - [60, 40, 10][i]) < 1e-6).length === 2);
   const lengths = own.map((p) => +Math.hypot(p[0] - 60, p[1] - 40, p[2] - 10).toFixed(6)).sort();
   check("vertex chamfer: cuts the three edges at the distances", JSON.stringify(lengths) === "[3,4,5]", own);
