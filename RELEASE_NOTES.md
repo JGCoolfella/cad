@@ -3,21 +3,59 @@ OpenCAD is a from-scratch parametric 3D CAD application with a familiar workflow
 **Try it in the browser:** https://cad.greendealer.co.nz
 
 ## Downloads
-- **Windows:** `OpenCAD-0.10.0-win-x64-setup.exe` (installer).
-- **Browser:** https://cad.greendealer.co.nz now runs the same engine as the Windows app,
-  with assemblies and configurations (below).
+- **Windows:** `OpenCAD-0.11.0-win-x64-setup.exe` (installer).
+- **Browser:** https://cad.greendealer.co.nz runs the same engine as the Windows app.
 - **macOS:** no installer for this release. Use the browser version, or the 0.4.2 `.dmg`.
 - `occt-8.0.1-source.tar.gz`: the source of Open CASCADE 8.0.1, the geometry library the
   installer ships as replaceable DLLs and the browser version links in (LGPL 2.1 with the
   Open CASCADE exception).
-- `opencad-web-relink-kit-0.10.0.zip`: the browser engine's object files and link command,
+- `opencad-web-relink-kit-0.11.0.zip`: the browser engine's object files and link command,
   to rebuild it with a modified Open CASCADE (see its `README.txt`).
 
 The installer is not code-signed yet:
 - **Windows:** SmartScreen may say "Windows protected your PC". Click **More info → Run anyway**.
 
-**Upgrading:** 0.10.0 installs over 0.9.0 down to 0.5.0. Files are unchanged from 0.9.0 and
-compatible with 0.7.0 and later both ways. From 0.4.x, see "Upgrading from 0.4.x" under 0.5.0.
+**Upgrading:** 0.11.0 installs over 0.10.0 down to 0.5.0. Parts and assemblies stay
+compatible with 0.7.0 and later both ways; a part or assembly whose mass properties you
+override keeps the override in its file, which earlier versions ignore. Drawings
+(`.ocdrw`) are new and need 0.11.0. From 0.4.x, see "Upgrading from 0.4.x" under 0.5.0.
+
+## What's new in 0.11.0
+**Drawings (first step; Windows app and browser).**
+- **File > New Drawing:** pick a sheet size, then **Standard 3 View** of the open part, or
+  **Browse…** for another.
+- **File > Make Drawing from Part:** the open part's front, top and side views on a new
+  sheet (the part is saved first if needed).
+- The views are worked out exactly from the part's geometry, with hidden lines removed,
+  laid out for first- or third-angle projection and scaled to fit the sheet.
+- The sheet has a border and a title block with the title, drawing number, scale,
+  projection symbol and sheet number. **Sheet Properties** changes the name, size, scale,
+  projection and format.
+- Drag a view to move it: the views projected from it follow, and they stay lined up with
+  it. Delete a view (its projected views go with it) and Undo. Pan, zoom and Zoom to Fit.
+- Save and open drawings (`.ocdrw`). The drawing refers to the part's file and works the
+  views out again when it opens, so they show the part as it is now.
+- Not yet: other views (Model View, section, detail…), dimensions and annotations, more
+  sheets, printing and PDF/DXF. Their commands are shown greyed; they follow in the next
+  releases.
+- For now one document is open at a time: Make Drawing from Part replaces the part in the
+  window, and File > Open brings it back.
+
+**Mass Properties, complete.** For parts and assemblies, in both apps:
+- **Moments of inertia** at the centre of mass and at the output coordinate system, and
+  the **principal axes and moments** of inertia.
+- **Report coordinate values relative to** a coordinate system of the part.
+- **Override Mass Properties:** enter your own mass, centre of mass or moments of inertia.
+  The override is saved with the part or assembly, and assemblies use a part's override.
+- **Options:** units, decimals, scientific notation, positive or negative tensor notation,
+  and a density for parts without a material.
+- **Assemblies:** Selected items (only the components you pick) and Include hidden
+  bodies/components.
+- **Print**, **Copy to Clipboard** and **Recalculate**.
+- Every value is computed exactly from the solid geometry.
+
+Section Properties and Clearance Verification now appear (greyed) on the Evaluate tab;
+they follow in later releases.
 
 ## What's new in 0.10.0
 **The browser version runs the Windows app's engine.** https://cad.greendealer.co.nz no

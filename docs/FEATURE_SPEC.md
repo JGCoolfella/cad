@@ -166,7 +166,7 @@ and hands-on knowledge. Items marked 🔍 were not confirmed in the official doc
 | Centerpoint arc (direction follows pointer movement), Tangent arc, 3 Point arc | ✅ | |
 | Polygon (sides, inscribed/circumscribed circle) | ✅ | |
 | Straight slot, Centerpoint straight slot | ✅ | Tangent arcs, equal radii, construction centerline. |
-| 3 Point arc slot, Centerpoint arc slot, Ellipse, Partial ellipse, Parabola, Conic | ⬜ | |
+| 3 Point arc slot, Centerpoint arc slot, Partial ellipse, Parabola, Conic | ⬜ | Ellipse is done (since 0.4.0: centre, one axis's end, the other radius). |
 | Spline (through points, double-click to end) | ✅ | Tangency handles, closed splines, style spline, equation curve pending. |
 | Point | ✅ | |
 | Text | ⬜ | |
@@ -246,7 +246,7 @@ and hands-on knowledge. Items marked 🔍 were not confirmed in the official doc
 | Drag dimension text | ✅ | |
 | Double-click dimension to edit | ✅ | |
 | Arc min/max conditions (Shift-click), arc length, ordinate/baseline/chain dims | ⬜ | |
-| Equations / global variables / linking values | ⬜ | |
+| Equations / global variables / linking values | 🟡 | Tools > Equations (since 0.4.0): global variables and equations that drive dimensions, kept in the document (`equations`, read by both engines). Link Values and equations in sketches not reviewed against SOLIDWORKS. |
 | Dimension names (D1@Sketch1) | 🟡 | Names stored, not yet referenceable. |
 
 ## 5. Features (parts)
@@ -281,7 +281,7 @@ and hands-on knowledge. Items marked 🔍 were not confirmed in the official doc
 | Multi-body parts | 🟡 | "Merge result" off creates a compound. |
 | Configurations | 🟡 | G1e, native app and the browser (W1e; the browser's default since W1f; greyed in Electron). ConfigurationManager (section 1). Add Configuration copies the active configuration and makes the new one active (🔍 SOLIDWORKS opens a PropertyManager; here a dialog with Configuration name and Description). Per configuration: feature suppression (Suppress from the tree, the context toolbar and Edit > Suppress / Unsuppress apply to This Configuration by default, 🔍 Options > FeatureManager; All Configurations from the Edit menu; Specified Configurations greyed) and dimension values (the Modify box shows This Configuration / All Configurations when the part has several configurations, This Configuration by default 🔍; sketch dimensions and feature dimensions). A value or suppression nobody configured is shared by every configuration; an edit made in a PropertyManager to a configured value stays with the active configuration (🔍). Activating a configuration is not an undo step (owner decision 2026-11-20, 🔍 as SOLIDWORKS): Undo and Redo take back edits and keep the configuration being shown; it marks the document modified. Activating re-solves the sketches whose dimensions changed; going back gives the same model bit for bit, and the engine keeps each configuration's regeneration results, so switching back regenerates nothing. The FeatureManager's header names the active configuration. Stored in the part (schema 3). Not yet: design tables, Specified Configurations, configuration-specific properties, derived configurations, Suppress new features in configurations, configuration-specific colours (part display states). |
 | Design tables | ⬜ | Edit > Design Table visible as todo. |
-| Materials, appearances | ⬜ | |
+| Materials, appearances | 🟡 | Edit Material (since 0.4.0): a library of 37 common engineering materials by category (density, elastic modulus, Poisson's ratio, yield strength), shown on the tree's Material row; its density drives Mass Properties. Appearances: one colour per part or component (Edit Appearance). No custom materials, textures or appearance library. |
 
 ## 6. Assemblies, drawings
 
