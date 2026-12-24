@@ -85,7 +85,11 @@ try {
   const plateId = S.doc.instances.find((i) => S.componentFile(i.id)?.path.endsWith("plate.ocpart")).id;
   const pinId = S.doc.instances.find((i) => S.componentFile(i.id)?.path.endsWith("pin.ocpart")).id;
   check("open: the parts beside it", S.files.map((f) => f.toLowerCase()).filter((f) => f.startsWith(dir.toLowerCase())).length === 2, S.files);
-  check("open: opening a file again shows its tab", (await a.openPath(`${dir}/plate.ocpart`.toUpperCase().replace(".OCPART", ".ocpart"))) && docs.tabs.length === 2 && front() === "plate", labels());
+  // Windows ignores case in a path; the browser's workspace has no file of that name.
+  const capitals = await a.openPath(`${dir}/plate.ocpart`.toUpperCase().replace(".OCPART", ".ocpart"));
+  check("open: the path in capitals is the same file on Windows only", capitals === desktop && docs.tabs.length === 2 && front() === (desktop ? "plate" : "pins"), { capitals, labels: labels(), front: front() });
+  if (desktop) await click("pins");
+  check("open: opening a file again shows its tab", (await a.openPath(`${dir}/plate.ocpart`)) && docs.tabs.length === 2 && front() === "plate", labels());
   // Make Drawing from Part.
   mouse(all(".menu").find((m) => m.firstChild?.textContent === "File"), "mousedown");
   await wait(100);
