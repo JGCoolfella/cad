@@ -1,0 +1,34 @@
+{
+  "format": "opencad-drawing",
+  "version": 2,
+  "name": "Draw2",
+  "units": "MMGS",
+  "models": [
+    { "id": "m1", "kind": "part", "path": "parts/bracket.ocpart", "config": "Default" },
+    { "id": "m2", "kind": "assembly", "path": "hinge.ocasm", "config": "Open" }
+  ],
+  "sheets": [
+    {
+      "id": "s1",
+      "name": "Sheet1",
+      "size": { "name": "A3 (ISO)", "width": 420, "height": 297 },
+      "scale": [1, 2],
+      "projection": "third",
+      "format": "iso",
+      "views": [
+        { "id": "v1", "name": "Drawing View1", "type": "model", "model": "m1", "orientation": "front", "at": [120, 100] },
+        { "id": "v2", "name": "Drawing View2", "type": "projected", "parent": "v1", "side": "aboveRight", "at": [250, 210] }
+      ]
+    },
+    {
+      "id": "s2",
+      "name": "Details",
+      "size": { "name": "A4 (ISO)", "width": 297, "height": 210 },
+      "scale": [1, 1],
+      "projection": "third",
+      "views": [
+        { "id": "v3", "name": "Drawing View3", "type": "model", "model": "m2", "orientation": "trimetric", "at": [140, 100], "scale": [1, 5], "style": "hiddenLinesVisible", "tangent": "removed" }
+      ]
+    }
+  ]
+}

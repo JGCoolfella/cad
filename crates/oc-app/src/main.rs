@@ -199,25 +199,27 @@ async fn asm_save(s: State<'_, AppState>, doc: Box<oc_doc::AssemblyDocument>, pa
 // ---------------------------------------------------------------- drawings (H2a)
 
 #[tauri::command]
-async fn drw_open(s: State<'_, AppState>, path: String) -> Result<serde_json::Value, String> {
+async fn drw_open(s: State<'_, AppState>, path: String, overrides: Option<asm::Overrides>) -> Result<serde_json::Value, String> {
     let path = std::path::PathBuf::from(path);
-    ask(&s, |reply| Job::DrwOpen { path, reply }).await
+    let overrides = overrides.unwrap_or_default();
+    ask(&s, |reply| Job::DrwOpen { path, overrides, reply }).await
 }
 
 /// A drawing's views by hidden-line removal (binary, `oc_engine::drawing::views`).
 #[tauri::command]
-async fn drw_views(s: State<'_, AppState>, doc: Box<oc_doc::DrawingDocument>, path: Option<String>, views: Vec<oc_engine::drawing::ViewReq>, quality: f64, overrides: Option<asm::Overrides>) -> Result<Response, String> {
+#[allow(clippy::too_many_arguments)]
+async fn drw_views(s: State<'_, AppState>, doc: Box<oc_doc::DrawingDocument>, path: Option<String>, views: Vec<oc_engine::drawing::ViewReq>, quality: f64, overrides: Option<asm::Overrides>, update: Option<bool>) -> Result<Response, String> {
     let path = path.filter(|p| !p.is_empty()).map(std::path::PathBuf::from);
-    let overrides = overrides.unwrap_or_default();
-    ask(&s, |reply| Job::DrwViews { doc, path, views, quality, overrides, reply }).await.map(Response::new)
+    let (overrides, update) = (overrides.unwrap_or_default(), update.unwrap_or(true));
+    ask(&s, |reply| Job::DrwViews { doc, path, views, quality, overrides, update, reply }).await.map(Response::new)
 }
 
 #[tauri::command]
-async fn drw_save(s: State<'_, AppState>, doc: Box<oc_doc::DrawingDocument>, path: String, from: Option<String>, overrides: Option<asm::Overrides>) -> Result<serde_json::Value, String> {
+async fn drw_save(s: State<'_, AppState>, doc: Box<oc_doc::DrawingDocument>, path: String, from: Option<String>, views: Option<Vec<oc_engine::drawing::ViewReq>>, overrides: Option<asm::Overrides>) -> Result<serde_json::Value, String> {
     let path = std::path::PathBuf::from(path);
     let from = from.filter(|p| !p.is_empty()).map(std::path::PathBuf::from);
-    let overrides = overrides.unwrap_or_default();
-    ask(&s, |reply| Job::DrwSave { doc, path, from, overrides, reply }).await
+    let (views, overrides) = (views.unwrap_or_default(), overrides.unwrap_or_default());
+    ask(&s, |reply| Job::DrwSave { doc, path, from, views, overrides, reply }).await
 }
 
 /// The native Open or Save As dialog; `kinds` are file types (`dialog::pick`).

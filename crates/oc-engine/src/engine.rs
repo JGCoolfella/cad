@@ -84,9 +84,9 @@ pub enum Job {
     AsmInterference { opts: oc_asm::InterferenceOptions, quality: f64, reply: Sender<Reply> },
     AsmMeasure { picks: Vec<asm::Pick>, quality: f64, reply: Sender<Reply> },
     AsmSave { doc: Box<AssemblyDocument>, path: PathBuf, from: Option<PathBuf>, quality: f64, overrides: asm::Overrides, reply: Sender<Reply> },
-    DrwOpen { path: PathBuf, reply: Sender<Reply> },
-    DrwViews { doc: Box<oc_doc::DrawingDocument>, path: Option<PathBuf>, views: Vec<crate::drawing::ViewReq>, quality: f64, overrides: asm::Overrides, reply: Sender<BytesReply> },
-    DrwSave { doc: Box<oc_doc::DrawingDocument>, path: PathBuf, from: Option<PathBuf>, overrides: asm::Overrides, reply: Sender<Reply> },
+    DrwOpen { path: PathBuf, overrides: asm::Overrides, reply: Sender<Reply> },
+    DrwViews { doc: Box<oc_doc::DrawingDocument>, path: Option<PathBuf>, views: Vec<crate::drawing::ViewReq>, quality: f64, overrides: asm::Overrides, update: bool, reply: Sender<BytesReply> },
+    DrwSave { doc: Box<oc_doc::DrawingDocument>, path: PathBuf, from: Option<PathBuf>, views: Vec<crate::drawing::ViewReq>, overrides: asm::Overrides, reply: Sender<Reply> },
 }
 
 /// The argument that makes this program a geometry host (G3b).
@@ -174,6 +174,8 @@ pub struct Engine {
     /// Assemblies, and the part regenerator they and part documents share (`asm.regen`).
     pub asm: Assembler<OcctKernel>,
     asm_state: AsmState,
+    /// Drawing views as last computed (H2b).
+    views: crate::drawing::cache::ViewCache,
     pub store: Arc<MeshStore>,
     /// The geometry hosts' counts (G3b), reported with every assembly build.
     hosts: Option<Arc<oc_host::HostStats>>,
@@ -194,7 +196,7 @@ const TOOL_PREVIEWS: [&str; 9] = ["extrude", "revolve", "sweep", "loft", "hole",
 impl Engine {
     /// An engine on `asm` (its kernel, regenerator and part runner), handing meshes to `store`.
     pub fn new(asm: Assembler<OcctKernel>, store: Arc<MeshStore>, hosts: Option<Arc<oc_host::HostStats>>) -> Engine {
-        Engine { asm, asm_state: AsmState::default(), store, hosts, deferred: false }
+        Engine { asm, asm_state: AsmState::default(), views: Default::default(), store, hosts, deferred: false }
     }
 
     /// Whether the last job was deferred: its parts are wanted by [`crate::hosts::Prepared`].
@@ -266,14 +268,14 @@ impl Engine {
             Job::AsmSave { doc, path, from, quality, overrides, reply } => {
                 let _ = reply.send(asm::save(&mut self.asm, &mut self.asm_state, &doc, &path, from.as_deref(), quality, &overrides));
             }
-            Job::DrwOpen { path, reply } => {
-                let _ = reply.send(crate::drawing::open(&path));
+            Job::DrwOpen { path, overrides, reply } => {
+                let _ = reply.send(crate::drawing::open(&self.asm, &mut self.views, &path, &overrides));
             }
-            Job::DrwViews { doc, path, views, quality, overrides, reply } => {
-                let _ = reply.send(crate::drawing::views(&mut self.asm, &doc, path.as_deref(), &views, quality, &overrides));
+            Job::DrwViews { doc, path, views, quality, overrides, update, reply } => {
+                let _ = reply.send(crate::drawing::views(&mut self.asm, &mut self.views, &doc, path.as_deref(), &views, quality, &overrides, update));
             }
-            Job::DrwSave { doc, path, from, overrides, reply } => {
-                let _ = reply.send(crate::drawing::save(&doc, &path, from.as_deref(), &overrides));
+            Job::DrwSave { doc, path, from, views, overrides, reply } => {
+                let _ = reply.send(crate::drawing::save(&self.asm, &mut self.views, &doc, &path, from.as_deref(), &views, &overrides));
             }
         }));
         if let Err(p) = r {

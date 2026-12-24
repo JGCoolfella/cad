@@ -154,6 +154,9 @@ pub struct Built {
     pub dof: usize,
     pub converged: bool,
     pub newest_error: Option<Id>,
+    /// Components of sub-assemblies (at any depth) that could not be read, or are shown from
+    /// a cache or another configuration: a message each.
+    pub nested: Vec<String>,
     pub heals: Vec<MateHeal>,
     /// The mate problem as solved (bodies are `bodies`, the top-level instances that take
     /// part), for dragging.
@@ -437,6 +440,7 @@ impl<K: Kernel + Clone + Send> Assembler<K> {
                     let b = self.build_inner(&sub, &sub_dir, store, opts, stack);
                     stack.pop();
                     self.cache = outer;
+                    out.nested.extend(b.components.iter().filter_map(|c| c.error.clone().or_else(|| c.warning.clone())).chain(b.nested.iter().cloned()));
                     Loaded::Assembly(Box::new(b))
                 }
                 Src::Cached(h) => {
