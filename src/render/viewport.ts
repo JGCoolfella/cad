@@ -2327,9 +2327,11 @@ export class Viewport {
   private boxSelectModel(b: { x0: number; y0: number; x1: number; y1: number }, ctrl: boolean): void | Promise<void> {
     const mesh = this.currentMesh;
     if (!mesh) return;
+    // A fillet or chamfer being defined keeps what it has.
+    const clear = !ctrl && !isDressupPM(this.app.pm);
     if (this.native) {
       return this.native.boxEdges(this.cam, b, b.x1 < b.x0).then((ids) => {
-        if (!ctrl) this.app.selection = [];
+        if (clear) this.app.selection = [];
         for (const id of ids) this.app.select({ kind: "edge", id }, "add");
         this.app.changed();
       });
@@ -2340,7 +2342,7 @@ export class Viewport {
       const [x, y] = this.cam.project(v);
       return x >= xa && x <= xb && y >= ya && y <= yb;
     };
-    if (!ctrl) this.app.selection = [];
+    if (clear) this.app.selection = [];
     for (const g of mesh.edgeGroups) {
       if (g.edgeId < 0 || mesh.edges[g.edgeId].seam) continue;
       const pts: THREE.Vector3[] = [];

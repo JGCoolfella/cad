@@ -314,6 +314,30 @@ await click([30, 40, 10]);
 await accept("angle distance chamfer, as before", BLOCK - 2 * 60);
 await undo();
 
+// ---------------------------------------------------------------- box selection
+await run("feat.fillet");
+await value("Radius", 1);
+await click([30, 40, 10]);
+{
+  const at = [0, 60].flatMap((x) => [0, 40].flatMap((y) => [0, 10].map((z) => S([x, y, z]))));
+  const [xs, ys] = [at.map((p) => p[0]), at.map((p) => p[1])];
+  const [from, to] = [[Math.min(...xs) - 15, Math.min(...ys) - 15], [Math.max(...xs) + 15, Math.max(...ys) + 15]];
+  await previewed(async () => {
+    ev("pointerdown", from, 1);
+    ev("pointermove", [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], 1);
+    await v.settled();
+    ev("pointermove", to, 1);
+    await v.settled();
+    ev("pointerup", to);
+    await v.settled();
+    await wait(200);
+  });
+  const mids = a.pm.feature.edges.map((e) => e.mid.map((x) => +x.toFixed(3)).join());
+  check("box selection adds the other edges and keeps the first", mids.length === 14 && new Set(mids).size === 14 && mids[0] === "30,40,10", mids);
+}
+a.cancelPM();
+await rebuilt();
+
 // ---------------------------------------------------------------- shell
 await run("feat.shell");
 await value("Thickness", 2);
