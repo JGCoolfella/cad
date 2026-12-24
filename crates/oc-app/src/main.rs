@@ -87,9 +87,10 @@ async fn engine_export_to(s: State<'_, AppState>, features: Vec<Feature>, format
 }
 
 #[tauri::command]
-async fn engine_mass_props(s: State<'_, AppState>, features: Vec<Feature>) -> Result<serde_json::Value, String> {
+async fn engine_mass_props(s: State<'_, AppState>, features: Vec<Feature>, options: Option<oc_engine::mass::MassOptions>) -> Result<serde_json::Value, String> {
     let features = arcs(features);
-    ask(&s, |reply| Job::MassProps { features, reply }).await
+    let opts = Box::new(options.unwrap_or_default());
+    ask(&s, |reply| Job::MassProps { features, opts, reply }).await
 }
 
 #[tauri::command]
@@ -140,10 +141,11 @@ async fn asm_place(s: State<'_, AppState>, instance: String, to: oc_doc::Transfo
     ask(&s, |reply| Job::AsmPlace { instance, to, reply }).await
 }
 
-/// Mass properties of the open assembly's occurrences (G1b).
+/// Mass properties of the open assembly (G1b; H1a: the dialog's settings in `options`).
 #[tauri::command]
-async fn asm_mass(s: State<'_, AppState>, quality: f64) -> Result<serde_json::Value, String> {
-    ask(&s, |reply| Job::AsmMass { quality, reply }).await
+async fn asm_mass(s: State<'_, AppState>, quality: f64, options: Option<oc_engine::mass::MassOptions>) -> Result<serde_json::Value, String> {
+    let opts = Box::new(options.unwrap_or_default());
+    ask(&s, |reply| Job::AsmMass { quality, opts, reply }).await
 }
 
 /// Interference Detection over the open assembly (G1c). `selected`: instance paths (none:

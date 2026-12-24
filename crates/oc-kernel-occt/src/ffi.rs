@@ -172,6 +172,7 @@ pub mod bridge {
         fn topology(body: &Body) -> Result<TopoOut>;
         fn bbox(body: &Body) -> Result<[f64; 6]>;
         fn mass(body: &Body) -> Result<MassOut>;
+        fn mass_within(body: &Body, eps: f64) -> Result<MassOut>;
         /// Kinds as in `ProblemOut`.
         fn distance(a: &Body, ka: u8, ia: u32, b: &Body, kb: u8, ib: u32) -> Result<DistOut>;
         fn check(tol: &Tol, body: &Body) -> Result<CheckOut>;

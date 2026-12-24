@@ -87,9 +87,19 @@ struct Export {
     quality: f64,
 }
 
+/// `engine_mass_props` (H1a: the dialog's settings; none for the earlier reply's values).
 #[derive(Deserialize)]
-struct Features {
+struct MassArgs {
     features: Vec<Feature>,
+    #[serde(default)]
+    options: Option<crate::mass::MassOptions>,
+}
+
+#[derive(Deserialize)]
+struct AsmMassArgs {
+    quality: f64,
+    #[serde(default)]
+    options: Option<crate::mass::MassOptions>,
 }
 
 #[derive(Deserialize)]
@@ -127,11 +137,6 @@ struct Build {
 struct Place {
     instance: String,
     to: Transform,
-}
-
-#[derive(Deserialize)]
-struct Quality {
-    quality: f64,
 }
 
 #[derive(Deserialize)]
@@ -210,8 +215,8 @@ fn job(cmd: &str, a: Value) -> Result<(Job, Pending), String> {
             (Job::Export { features: arcs(x.features), format: x.format, quality: x.quality, reply: tb }, bytes)
         }
         "engine_mass_props" => {
-            let x: Features = args(cmd, a)?;
-            (Job::MassProps { features: arcs(x.features), reply: tj }, json)
+            let x: MassArgs = args(cmd, a)?;
+            (Job::MassProps { features: arcs(x.features), opts: Box::new(x.options.unwrap_or_default()), reply: tj }, json)
         }
         "engine_measure" => {
             let x: Measure = args(cmd, a)?;
@@ -237,8 +242,8 @@ fn job(cmd: &str, a: Value) -> Result<(Job, Pending), String> {
             (Job::AsmPlace { instance: x.instance, to: x.to, reply: tj }, json)
         }
         "asm_mass" => {
-            let x: Quality = args(cmd, a)?;
-            (Job::AsmMass { quality: x.quality, reply: tj }, json)
+            let x: AsmMassArgs = args(cmd, a)?;
+            (Job::AsmMass { quality: x.quality, opts: Box::new(x.options.unwrap_or_default()), reply: tj }, json)
         }
         "asm_interference" => {
             let x: Interference = args(cmd, a)?;

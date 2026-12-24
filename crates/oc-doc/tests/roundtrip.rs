@@ -604,3 +604,24 @@ fn version_1_assemblies_load_as_version_2() {
     assert_eq!(oc_doc::load_assembly(&oc_doc::save_assembly(&doc).unwrap()).unwrap().doc, doc);
     assert!(doc.validate().is_empty(), "{:?}", doc.validate());
 }
+
+/// Override Mass Properties (H1a) travels with parts and assemblies, losslessly.
+#[test]
+fn mass_overrides_round_trip() {
+    let part = r#"{"format":"opencad-part","version":3,"name":"p","units":"MMGS","features":[],"rollback":null,
+        "massOverride":{"mass":0.25,"center":[1,2,3.5],"inertia":[[10,-1,0],[-1,20,0],[0,0,30]],"entered":{"mass":"250","massUnit":"g"}}}"#;
+    let loaded = load(part).unwrap();
+    let o = loaded.doc.mass_override.as_deref().unwrap();
+    assert_eq!((o.mass, o.center, o.inertia.unwrap()[0][1]), (Some(0.25), Some([1.0, 2.0, 3.5]), -1.0));
+    assert!(!o.is_empty() && oc_doc::MassOverride::default().is_empty());
+    assert_eq!(load(&save(&loaded.doc).unwrap()).unwrap().doc, loaded.doc);
+    assert_eq!(canonicalize_json(&save(&loaded.doc).unwrap()).unwrap(), canonicalize_json(part).unwrap());
+    assert!(load(&part.replace("\"mass\":0.25", "\"masss\":0.25")).is_err(), "unknown fields are refused");
+    // Without one, nothing is written.
+    let plain = load(r#"{"format":"opencad-part","version":3,"name":"p","units":"MMGS","features":[],"rollback":null}"#).unwrap();
+    assert!(plain.doc.mass_override.is_none() && !save(&plain.doc).unwrap().contains("massOverride"));
+    let asm = r#"{"format":"opencad-assembly","version":2,"name":"a","units":"MMGS","components":[],"instances":[],"mates":[],"massOverride":{"mass":2}}"#;
+    let doc = oc_doc::load_assembly(asm).unwrap().doc;
+    assert_eq!(doc.mass_override.as_ref().unwrap().mass, Some(2.0));
+    assert_eq!(oc_doc::load_assembly(&oc_doc::save_assembly(&doc).unwrap()).unwrap().doc, doc);
+}

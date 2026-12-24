@@ -172,6 +172,23 @@ version 1 and 2 files).
   An invalid result is healed only if healing keeps the face count, volume and area;
   otherwise the operation fails with `InvalidResult`. One tolerance policy
   (`oc_kernel::Tolerances`) holds every tolerance.
+- **Mass properties (H1a):** `Kernel::mass_properties` integrates the B-rep exactly (OCCT
+  `BRepGProp`, standard Gauss integration: volume, area, centroid and the inertia tensor at
+  unit density); `mass_properties_within` is OCCT's adaptive integration with a relative
+  error bound, which bounds only the volume's error (plan section 8, 2026-12-24) and is not
+  used by the dialog. `oc_kernel::mass` combines them without the kernel: `Inertial` (mass,
+  centre, tensor about the centre, `I_xy = −∫xy dm`) placed by a rigid motion (`R I Rᵀ`),
+  combined (parallel axis theorem), seen from an output coordinate system (`Frame`),
+  overridden; principal moments and axes by a Jacobi eigen-solver (ascending moments, each
+  axis with its largest component positive). `products` gives SOLIDWORKS' positive notation.
+  `oc_engine::mass` answers `engine_mass_props` and `asm_mass` with them (kg, mm, kg·mm²):
+  densities (the material's, sent by name from the webview's library; else the
+  document's `material.density`; else 1000 kg/m³), the document's `MassOverride`
+  (`oc_doc`, part and assembly documents: canonical values plus what the dialog showed),
+  Selected items and Include hidden for assemblies. The webview's `src/app/massProps.ts`
+  turns the reply into the dialog's text (units, decimals, notation) and the Override
+  dialog's entries into the canonical override (`src/ui/MassPropsDialog.tsx`,
+  `MassPropsOptions.tsx`).
 - `crates/oc-kernel-occt` implements it on OCCT 8.0.1 through a `cxx` bridge
   (`src/ffi.rs`) and a C++ shim (`cpp/`); OCCT is linked from the install named by
   `OCCT_DIR` (`build-occt.cmd`/`.sh`), statically for tests, shared for shipping
@@ -461,7 +478,9 @@ builds and launches. `electron . --smoke=out.png` runs an end-to-end smoke test.
   transformed body). Interference Detection pre-screens pairs by world bounding boxes and
   computes the exact B-rep common of each candidate pair with its volume; the common
   bodies are drawn with `BodyRole::Highlight`. Measure measures picked entities on the
-  placed bodies.
+  placed bodies. Mass Properties (`oc_engine::mass::assembly`, H1a) integrates each
+  distinct part once, applies its density and its own override, places each occurrence's
+  `Inertial` and combines the included ones exactly.
   Dragging moves within the null space of the mate Jacobian (an explicit basis from the
   same RREF), rotation weighted as a lever length so a free body translates and a hinged
   one turns. Placing (`oc_asm::place`: Move/Rotate Component by values, rotation and

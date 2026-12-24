@@ -1,13 +1,17 @@
 import type { EdgeSig, FaceSig, Feature, Frame, RebuildResult } from "../core/types";
 import type { ConvertedCurve, KernelRequest, KernelResponse, MeasureRef, MeasureResult } from "./protocol";
+import type { MassOptions, PartMassReply } from "../app/massProps";
 
 /**
  * What the app needs from a kernel: this worker client, or the native app's
  * (`src/native/engine.ts`).
  */
-export type KernelApi = Pick<KernelClient, "quality" | "init" | "rebuild" | "exportFile" | "convert" | "measure" | "clearCache" | "massProps"> & {
+export type KernelApi = Pick<KernelClient, "quality" | "init" | "rebuild" | "exportFile" | "convert" | "measure" | "clearCache"> & {
   /** Viewport GPU (native app only). */
   adapter?: () => Promise<string>;
+  /** Mass properties (H1a: with the dialog's options; this worker's engine, frozen, ignores
+   * them and replies the volume, area and centroid only). */
+  massProps(features: Feature[], options?: MassOptions): Promise<PartMassReply | null>;
 };
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };

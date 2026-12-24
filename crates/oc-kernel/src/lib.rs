@@ -21,6 +21,7 @@
 pub mod error;
 pub mod geom;
 pub mod history;
+pub mod mass;
 pub mod spec;
 pub mod tolerance;
 pub mod topo;
@@ -29,6 +30,7 @@ pub mod validate;
 pub use error::{KResult, KernelError, OpKind};
 pub use geom::{v3, Axis, Plane, Profile, Region, Segment, Transform, Wire, P3};
 pub use history::{CapEnd, Fate, History, Image, Relation, Source};
+pub use mass::{InFrame, Inertial, Mat3, Principal};
 pub use spec::{
     BooleanOp, ChamferEdge, ChamferSize, DraftSpec, FilletEdge, LoftSpec, MeshParams, PrismSpec, Primitive, Radius,
     RevolveSpec, ShellSpec, SweepOrientation, SweepSpec, Taper,
@@ -112,6 +114,11 @@ pub trait Kernel {
     fn topology(&self, body: &Self::Body) -> KResult<Topology>;
     fn bounding_box(&self, body: &Self::Body) -> KResult<BBox>;
     fn mass_properties(&self, body: &Self::Body) -> KResult<MassProps>;
+    /// [`Kernel::mass_properties`] integrated adaptively until the kernel's estimate of the
+    /// relative error is below `relative` (Evaluate > Mass Properties' Accuracy Level, H1a):
+    /// smaller is closer to exact and slower. The standard call is exact for the analytic
+    /// surfaces of the corpus; this matters for freeform faces.
+    fn mass_properties_within(&self, body: &Self::Body, relative: f64) -> KResult<MassProps>;
     fn distance(&self, a: Target<'_, Self::Body>, b: Target<'_, Self::Body>) -> KResult<Distance>;
     fn check(&self, body: &Self::Body) -> KResult<Check>;
     /// Triangles per face (faces meshed in parallel) and a polyline per edge. Faces that

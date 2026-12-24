@@ -100,6 +100,7 @@ OpOut heal(const Tol &tol, const Body &body);
 TopoOut topology(const Body &body);
 std::array<double, 6> bbox(const Body &body);
 MassOut mass(const Body &body);
+MassOut mass_within(const Body &body, double eps);
 DistOut distance(const Body &a, uint8_t ka, uint32_t ia, const Body &b, uint8_t kb, uint32_t ib);
 CheckOut check(const Tol &tol, const Body &body);
 MeshOut tessellate(const Body &body, double linear, double angular);

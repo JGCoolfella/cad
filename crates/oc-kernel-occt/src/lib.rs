@@ -340,6 +340,13 @@ impl Kernel for OcctKernel {
         Ok(convert::mass(&ffi::mass(body.raw()).map_err(|e| convert::error(OpKind::Query, e))?))
     }
 
+    fn mass_properties_within(&self, body: &Body, relative: f64) -> KResult<MassProps> {
+        if !(relative.is_finite() && relative > 0.0) {
+            return Err(KernelError::input(OpKind::Query, "the relative accuracy must be positive"));
+        }
+        Ok(convert::mass(&ffi::mass_within(body.raw(), relative).map_err(|e| convert::error(OpKind::Query, e))?))
+    }
+
     fn distance(&self, a: Target<'_, Body>, b: Target<'_, Body>) -> KResult<Distance> {
         // Points and segments become temporary vertex and edge bodies.
         let pa = point_body(&a)?;

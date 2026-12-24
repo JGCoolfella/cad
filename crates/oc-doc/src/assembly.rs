@@ -376,6 +376,9 @@ pub struct AssemblyDocument {
     /// Display states (G1e). Absent: one, whose looks are the instances'.
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "displayStates")]
     pub display_states: Option<crate::DisplayStates>,
+    /// Override Mass Properties of the assembly (H1a).
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "massOverride")]
+    pub mass_override: Option<crate::MassOverride>,
 }
 
 impl AssemblyDocument {
@@ -391,6 +394,7 @@ impl AssemblyDocument {
             mates: Vector::new(),
             configurations: None,
             display_states: None,
+            mass_override: None,
         }
     }
 

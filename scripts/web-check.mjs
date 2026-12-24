@@ -314,6 +314,7 @@ const script = (n) => join(root, "crates", "oc-app", "scripts", n);
 const SCENARIOS = {
   assembly: { file: script("assembly.js"), seed: assemblyFiles },
   configurations: { file: script("configurations.js") },
+  massprops: { file: script("massprops.js"), seed: assemblyFiles },
   lod: { file: script("lod.js"), seed: assemblyFiles },
   scale: { file: script("scale.js"), seed: scaleFiles },
   files: {

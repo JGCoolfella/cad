@@ -14,6 +14,7 @@ import { addConfiguration, deleteConfiguration, findConfiguration, renameConfigu
 import { activateDisplayState, addDisplayState, applyAssembly, captureAssembly, deleteDisplayState, displayStatesOf, ensureDisplayStates, referencedConfiguration, renameDisplayState } from "./configurations";
 import type { App, SelItem } from "../app/app";
 import type { Id, Vec3 } from "../core/types";
+import type { MassOptions } from "../app/massProps";
 import { invoke } from "../native/tauri";
 import { SmartMates } from "./smart";
 import { decodeBuild, StaleBase } from "./buildReply";
@@ -1065,9 +1066,10 @@ export class AssemblySession {
 
   // ------------------------------------------------------------------ evaluate
 
-  /** Mass properties of the occurrences at their placements (unit density). */
-  massProps(): Promise<MassReply> {
-    return invoke<MassReply>("asm_mass", { quality: this.quality });
+  /** Mass properties of the occurrences at their placements and combined (H1a: densities,
+   * Selected items, Include hidden bodies/components, the assembly's override). */
+  massProps(options?: MassOptions): Promise<MassReply> {
+    return invoke<MassReply>("asm_mass", options ? { quality: this.quality, options } : { quality: this.quality });
   }
 
   /**

@@ -70,7 +70,7 @@ pub enum Job {
     /// for when it is activated again (`Regenerator::pin`).
     Rebuild { features: Vec<Arc<Feature>>, preview: Option<Arc<Feature>>, quality: f64, config: Option<String>, reply: Sender<BytesReply> },
     Export { features: Vec<Arc<Feature>>, format: String, quality: f64, reply: Sender<BytesReply> },
-    MassProps { features: Vec<Arc<Feature>>, reply: Sender<Reply> },
+    MassProps { features: Vec<Arc<Feature>>, opts: Box<crate::mass::MassOptions>, reply: Sender<Reply> },
     Measure { features: Vec<Arc<Feature>>, refs: Vec<MeasureRef>, reply: Sender<Reply> },
     Convert { features: Vec<Arc<Feature>>, frame: Frame, edges: Vec<EdgeSig>, faces: Vec<FaceSig>, reply: Sender<Reply> },
     ClearCache,
@@ -80,7 +80,7 @@ pub enum Job {
     AsmPlace { instance: String, to: oc_doc::Transform, reply: Sender<Reply> },
     AsmEntity { part: String, kind: String, index: u32, quality: f64, reply: Sender<Reply> },
     AsmRef { path: Vec<oc_doc::Id>, entity: Box<oc_doc::MateEntity>, quality: f64, reply: Sender<Reply> },
-    AsmMass { quality: f64, reply: Sender<Reply> },
+    AsmMass { quality: f64, opts: Box<crate::mass::MassOptions>, reply: Sender<Reply> },
     AsmInterference { opts: oc_asm::InterferenceOptions, quality: f64, reply: Sender<Reply> },
     AsmMeasure { picks: Vec<asm::Pick>, quality: f64, reply: Sender<Reply> },
     AsmSave { doc: Box<AssemblyDocument>, path: PathBuf, from: Option<PathBuf>, quality: f64, overrides: asm::Overrides, reply: Sender<Reply> },
@@ -213,8 +213,8 @@ impl Engine {
             Job::Export { features, format, quality, reply } => {
                 let _ = reply.send(self.export(&features, &format, quality));
             }
-            Job::MassProps { features, reply } => {
-                let _ = reply.send(self.mass_props(&features));
+            Job::MassProps { features, opts, reply } => {
+                let _ = reply.send(self.mass_props(&features, &opts));
             }
             Job::Measure { features, refs, reply } => {
                 let _ = reply.send(self.measure(&features, &refs));
@@ -239,8 +239,8 @@ impl Engine {
             Job::AsmPlace { instance, to, reply } => {
                 let _ = reply.send(asm::place(&mut self.asm_state, &instance, to));
             }
-            Job::AsmMass { quality, reply } => {
-                let _ = reply.send(asm::mass(&mut self.asm, &self.asm_state, quality));
+            Job::AsmMass { quality, opts, reply } => {
+                let _ = reply.send(asm::mass(&mut self.asm, &self.asm_state, quality, &opts));
             }
             Job::AsmInterference { opts, quality, reply } => {
                 let _ = reply.send(asm::interference(&mut self.asm, &self.asm_state, &self.store, &opts, quality));
@@ -398,10 +398,10 @@ impl Engine {
         }
     }
 
-    fn mass_props(&mut self, features: &[Arc<Feature>]) -> Reply {
+    /// Mass Properties of a part (H1a, `crate::mass::part`); `null` without a body.
+    fn mass_props(&mut self, features: &[Arc<Feature>], opts: &crate::mass::MassOptions) -> Reply {
         let Some(body) = self.final_body(features)? else { return Ok(Value::Null) };
-        let m = self.asm.regen.kernel().mass_properties(&body.body).map_err(err)?;
-        Ok(json!({ "volume": m.volume, "area": m.area, "centerOfMass": m.center }))
+        crate::mass::part(self.asm.regen.kernel(), &body.body, opts)
     }
 
     fn measure(&mut self, features: &[Arc<Feature>], refs: &[MeasureRef]) -> Reply {

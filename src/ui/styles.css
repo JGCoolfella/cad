@@ -239,6 +239,17 @@ html.native body > #root { background: transparent; }
 .opt-page .row input[type="number"] { width: 70px; }
 .opt-page .sub { font-weight: 600; margin-top: 8px; }
 .massprops pre { font: 12px Consolas, monospace; background: #fafafa; border: 1px solid var(--border2); padding: 8px; }
+.massprops { display: flex; flex-direction: column; gap: 6px; }
+.massprops .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.massprops .disabled { opacity: 0.5; }
+.massprops .sub { font-weight: 600; }
+.mp-tools { gap: 6px; }
+.mp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mp-list { border: 1px solid #bdbdbd; min-height: 48px; max-height: 90px; overflow: auto; padding: 2px 4px; background: #fff; }
+.mp-item { display: flex; justify-content: space-between; align-items: center; }
+.mp-checks { display: flex; flex-direction: column; gap: 4px; }
+.mp-num { width: 84px; }
+.mp-options, .mp-override { min-width: 460px; }
 
 /* ---------- tooltips ---------- */
 .tip { position: fixed; z-index: 500; max-width: 300px; background: #fff; border: 1px solid #9a9a9a; box-shadow: 1px 2px 8px rgba(0,0,0,0.22); padding: 5px 8px 6px; pointer-events: none; font-size: 12px; }

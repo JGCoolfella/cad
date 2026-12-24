@@ -112,6 +112,31 @@ pub struct DocDisplay {
     pub color: Option<String>,
 }
 
+/// Override Mass Properties (H1a; `MassOverride` in `src/core/types.ts`): values that
+/// replace the computed ones, in Mass Properties and in every assembly that uses the
+/// document. Stored in the model's coordinates whatever coordinate system they were entered
+/// in: kilograms, millimetres, and the inertia tensor about the centre of mass with the
+/// model's axes in kg·mm² (`I_xy = −∫xy dm`). `entered` is the dialog's fields as typed,
+/// kept for editing them again; nothing computes with it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MassOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub center: Option<[f64; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inertia: Option<[[f64; 3]; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entered: Option<Value>,
+}
+
+impl MassOverride {
+    /// Nothing is overridden.
+    pub fn is_empty(&self) -> bool {
+        self.mass.is_none() && self.center.is_none() && self.inertia.is_none()
+    }
+}
+
 /// A part document. Immutable in spirit: edits go through [`crate::History`]
 /// transactions, which copy only what they change. Features are shared between snapshots
 /// (`Arc`), so an unchanged feature is pointer-equal across undo steps.
@@ -142,6 +167,9 @@ pub struct PartDocument {
     /// features hold the active configuration's values ([`crate::config`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub configurations: Option<Arc<crate::Configurations>>,
+    /// Override Mass Properties (H1a).
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "massOverride")]
+    pub mass_override: Option<Arc<MassOverride>>,
 }
 
 impl PartDocument {
@@ -160,6 +188,7 @@ impl PartDocument {
             globals: None,
             equations: None,
             configurations: None,
+            mass_override: None,
         }
     }
 
@@ -189,6 +218,7 @@ impl PartDocument {
             && self.globals == other.globals
             && self.equations == other.equations
             && self.configurations == other.configurations
+            && self.mass_override == other.mass_override
             && self.features.len() == other.features.len()
             && (self.features.ptr_eq(&other.features)
                 || self

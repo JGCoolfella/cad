@@ -4,6 +4,7 @@
 //!   time on one thread that owns the OCCT kernel and the regenerator; display meshes go to
 //!   the renderer through the [`engine::MeshStore`].
 //! - [`asm`]: assemblies (open, build, drag, evaluate, save).
+//! - [`mass`]: Evaluate > Mass Properties of parts and assemblies (H1a).
 //! - [`pack`]: the binary reply layout (`OCR1`); [`bodymesh`]: a body as the webview's `BodyMesh`.
 //! - [`request`]: a command by name with the webview's arguments, as one entry (the browser's
 //!   engine worker, `oc-web`).
@@ -16,5 +17,6 @@ pub mod asm;
 pub mod bodymesh;
 pub mod engine;
 pub mod hosts;
+pub mod mass;
 pub mod pack;
 pub mod request;

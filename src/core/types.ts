@@ -568,6 +568,35 @@ export interface PartDocument {
   equations?: { target: string; expr: string }[];
   /** ConfigurationManager (G1e). Absent: one configuration, Default. */
   configurations?: Configurations;
+  /** Evaluate > Mass Properties > Override Mass Properties (H1a). */
+  massOverride?: MassOverride;
+}
+
+/**
+ * Override Mass Properties as documents keep it (H1a, `oc_doc::MassOverride`): kilograms,
+ * millimetres, the inertia tensor about the centre of mass in model axes (kg·mm²,
+ * `I_xy = −∫xy dm`); `entered`: what the dialog showed, to edit it again.
+ */
+export interface MassOverride {
+  mass?: number;
+  center?: Vec3;
+  inertia?: [Vec3, Vec3, Vec3];
+  entered?: MassOverrideEntry;
+}
+
+/** The Override dialog's choices and values in kilograms and millimetres (inertia tensor convention). */
+export interface MassOverrideEntry {
+  /** Override center of mass: "As defined in" (none: the model's coordinate system). */
+  centerCs?: string | null;
+  /** Enter principal axes and moments, or a reference frame and moments of inertia. */
+  mode?: "principal" | "frame";
+  /** Principal axes (model axes) and moments, kg·mm². */
+  axes?: [Vec3, Vec3, Vec3];
+  moments?: Vec3;
+  /** Reference Frame: "com" (the centre of mass, model axes), "model", or a coordinate system's id. */
+  ref?: string;
+  /** The tensor at the reference frame, in its axes, kg·mm² (inertia tensor convention). */
+  tensor?: [Vec3, Vec3, Vec3];
 }
 
 export interface DocDisplay {
