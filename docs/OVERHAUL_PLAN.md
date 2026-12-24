@@ -823,8 +823,9 @@ inside a track in order. Sizes as in section 6; an L package may be split when i
 - [x] **M5a (L) Fillets, chamfers and shell.** Done (2026-12-24, section 8): face and full
   round fillets, multiple radius, control points; chamfer Vertex, Offset Face and Face Face;
   multi-thickness shell. Evidence-gated on a torture set (recorded in section 8).
-- [ ] **M5b (M) Setback fillets.** OCCT has no such operation; an n-sided filling meets the
-  bar only on a box corner with equal radii (section 8, M5a). Shown greyed until then.
+- [ ] **M5b (M) Setback fillets.** For later (owner, 2026-12-24), and only for corners of flat
+  faces. OCCT has no such operation; an n-sided filling meets the bar only on a box corner
+  with equal radii (section 8, M5a). Shown greyed until then.
   - The corner patch where three fillets of flat faces meet, with a setback distance per edge.
   - Checks: the patch tangent to its fillets and faces within a stated angle; the volume
     against a finely sampled reference; the torture set.
@@ -6167,3 +6168,44 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
     4. *A shell with no face removed* (closed and hollow) is in the reference help and not here;
        the closed offset it needs is already built inside the shells thicker than a fillet, but
        not offered or tested on its own. Recommended: add it as a small package.
+  - **Owner decisions (2026-12-24, "go with your recommendations on all four questions - do
+    exactly like solidworks where possible").** Done on the same branch:
+    1. *Sharp joins.* Walls now meet in sharp edges at concave edges and around outward shells.
+       The condition was a check against SOLIDWORKS, which this session could not make, so
+       the evidence is written: the manual of Parasolid, the kernel under SOLIDWORKS (v12, Hollowing
+       and Offsetting), has offset faces make new edges where they intersect, extends them
+       until they meet when offsetting outwards, and lists no rounding among its hollowing
+       options; the reference help's Shell Exceptions also trims neighbours to a new edge.
+       **Still worth one look in SOLIDWORKS** (a box, Shell outward, one face removed: are the
+       outer edges sharp?). The behaviour (1e2feac, 7daae36) and the expected values
+       (32cfe19) are separate commits.
+       - OCCT's Intersection join does this for flat and simple curved edges and fails on a
+         pipe tee, which the rounded join builds. There the closed offset is built rounded, its
+         rounding removed (defeaturing) and the openings cut through it; about 100-300 ms.
+       - Audit against the rounded join: 13 shapes, closed and with each flat face removed, both
+         directions, thickness 1, 2, 3 and 6 (616 shells). Nothing the rounded join built is
+         lost, 49 shells that failed now build, and no wall is thinner than before. Its first
+         run found a pipe tee opened at an end with walls of 2.5 and more: OCCT returned a
+         valid solid with the wrong inside (8038 instead of 7477 mm³), which the wall check
+         refused; it is now built and a test. A pipe cross needed adaptive integration in the
+         volume check, not a wider limit (standard integration is 6e-6 high there).
+       - Existing parts: such a shell changes shape when it rebuilds, and a reference to one of
+         its rounded faces is reported missing. All other shells build as before.
+       - Expected values: H12, H13 and `shell-outward` now come from closed forms (its native
+         hidden-line golden was recorded again; no other part in it changed). The frozen
+         engine's recorded files are unchanged: it still rounds these walls, so the Electron
+         app and the native apps differ there.
+    2. *Setback fillets*: later (M5b), corners of flat faces only.
+    3. *Tangent faces with different thicknesses*: still refused.
+    4. *Shell with no face removed*: built, inwards and outwards, also with Multi-thickness
+       Faces and over fillets the wall reaches; edit test TT15. If the faces to remove are lost
+       the feature fails, it does not close. The frozen engine refuses it on the feature.
+    - The wall check now also tests which way each wall faces: an offset turned inside out by
+      walls thicker than half the part is at the right distance, so distance alone cannot tell.
+    - Checks on the final code: cargo test --workspace 369 passed (18 ignored as before), clippy,
+      typecheck, vitest 205, engine crates on WebAssembly 300 (19 ignored), `web-engine`,
+      `build:web`; desktop `fillets` (with a closed and an outward shell), `smoke`, `corpus` (no
+      differences), `picking`; browser `fillets`, `smoke`, `corpus` (no differences), `picking`;
+      Electron smoke. Not run: Firefox, the installer, `web:relink`.
+      `web-check --no-build` reuses the site last copied to `target/web-check/dist`: build again
+      after an engine change, or it checks the old engine (it did here, once).

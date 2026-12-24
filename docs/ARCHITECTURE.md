@@ -203,8 +203,9 @@ version 1 and 2 files).
     OCCT's two-distance chamfer, with the distances measured from where the offset faces meet.
   - `shell` (`cpp/shell.cpp`): OCCT's thick solid, its walls meeting in sharp edges. Where the
     offset faces of an edge move apart OCCT extends them (the Intersection join); where that
-    fails (most curved edges) its rounded wall is built and the rounding removed again. With
-    no face to remove, the closed offset and the part are the two sides of the result. Where
+    fails (most curved edges) the closed offset is built rounded, the rounding removed again
+    and the openings cut through it. With no face to remove, the closed offset and the part
+    are the two sides of the result. Where
     a wall is as thick as a fillet's radius the fillet is removed on the inside; where the
     opening runs into fillets, a closed offset plus the opening's prism is cut out. The walls
     are measured, and must face the right way, before the result is accepted.
