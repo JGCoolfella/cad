@@ -130,12 +130,14 @@ fn cases() -> Vec<Case> {
             let b = fillet_all(k, &b, e, Radius::Constant(2.0)).unwrap().body;
             shelled(k, &b, top(k, &b, 20.0), 3.0, false)
         }),
-        ("H12", true, None, Some(3465.5), |k| {
+        // H12 and H13 were recorded with rounded walls (3465.5 and 4060.1, still the frozen
+        // engine's); the walls meet sharply since M5 (owner decision, plan section 8).
+        ("H12", true, Some(16000.0 + 640.0 * PI - 38.0 * 38.0 * 9.0 - 490.0 * PI), None, |k| {
             let b = fuse(k, &block(k, 40.0, 40.0, 10.0), &prism(k, Region::new(circle(20.0, 20.0, 8.0, 10.0)), [0.0, 0.0, 10.0]).body);
             let bottom = face_where(&k.topology(&b).unwrap(), planar([0.0, 0.0, -1.0], 2, 0.0));
             shelled(k, &b, bottom, 1.0, false)
         }),
-        ("H13", true, None, Some(4060.1), |k| {
+        ("H13", true, Some((42.0 * 32.0 - 16.0 * (4.0 - PI)) * 21.0 - (1200.0 - 9.0 * (4.0 - PI)) * 20.0), None, |k| {
             let b = block(k, 40.0, 30.0, 20.0);
             let e = edges_where(&k.topology(&b).unwrap(), true, |m| near(m[2], 10.0));
             let b = fillet_all(k, &b, e, Radius::Constant(3.0)).unwrap().body;

@@ -4,7 +4,8 @@
  * corpus report with it. The same rules as `check_corpus` in `crates/oc-app/src/smoke.rs`
  * (the desktop app's `--corpus`): faces and edges exactly, volume and area within the
  * oracle's rounding (6 significant figures), no error or warning statuses; the correction
- * recorded in section 8 (E5) applied to `through-mid-dir2`.
+ * recorded in section 8 (E5) applied to `through-mid-dir2`, and the sharp walls (M5) to
+ * `shell-outward`.
  */
 
 export interface OracleBody {
@@ -46,6 +47,14 @@ export function expected(name: string, oracle: Oracle) {
     w.edges -= 12;
     w.slack.volume += 100 * 0.0005;
     w.slack.area += 40 * 0.0005;
+  }
+  if (name === "shell-outward") {
+    // The walls of a shell meet sharply since M5 (owner decision); the TypeScript engine
+    // rounds them. A cup of Ø23 × 21.5 around Ø20 × 20.
+    w.volume = Math.PI * (132.25 * 21.5 - 2000);
+    w.area = Math.PI * 1159;
+    w.faces = 5;
+    w.edges = 6;
   }
   return w;
 }

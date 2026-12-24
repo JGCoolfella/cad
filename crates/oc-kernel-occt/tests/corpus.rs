@@ -107,7 +107,12 @@ fn shell_outward() {
     let top = face_where(&k.topology(&b).unwrap(), planar(Z, 2, 20.0));
     let s = k.shell(&b, &ShellSpec { open: vec![top], thickness: 1.5, outward: true, special: vec![] }).unwrap();
     assert_tracked(&s);
-    assert_step(&k, &s.body, "shell-outward", "Shell1");
+    // The oracle has a rounded wall at the bottom edge (2615.67 mm³, 6 faces); walls meet
+    // sharply since M5 (owner decision, plan section 8). The outside is the same size.
+    let m = metrics(&k, &s.body);
+    assert_eq!(m.bbox.map(|p| p.map(sig6)), oracle("shell-outward", "Shell1").bbox);
+    assert_eq!((m.solids, m.faces, m.edges), (1, 5, 6));
+    assert!(near(m.volume, PI * (132.25 * 21.5 - 2000.0)) && near(m.area, PI * 1159.0), "{m:?}");
 }
 
 #[test]

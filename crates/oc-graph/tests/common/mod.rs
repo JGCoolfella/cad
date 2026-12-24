@@ -181,6 +181,16 @@ pub fn corrected_oracle(part: &str) -> Value {
             b["bbox"][0][2] = json!(-10.0);
         }
     }
+    if part == "shell-outward" {
+        // The TypeScript engine rounds the wall at the cup's bottom edge; walls meet sharply
+        // since M5 (owner decision): a Ø23 x 21.5 mm cup around the Ø20 x 20 mm it holds.
+        let s = want["steps"].as_array_mut().unwrap().iter_mut().find(|s| s["name"] == "Shell1").unwrap();
+        let b = &mut s["body"];
+        b["volume"] = json!(sig6(std::f64::consts::PI * (132.25 * 21.5 - 2000.0)));
+        b["area"] = json!(sig6(std::f64::consts::PI * 1159.0));
+        b["faces"] = json!(5);
+        b["edges"] = json!(6);
+    }
     want
 }
 

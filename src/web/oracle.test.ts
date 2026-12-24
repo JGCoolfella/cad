@@ -39,4 +39,12 @@ describe("corpus oracle (as check_corpus in crates/oc-app/src/smoke.rs)", () => 
     expect(w.faces).toBe(last.faces - 5);
     expect(w.volume).toBeCloseTo(last.volume - 11428.8, 6);
   });
+
+  it("shell-outward has the sharp walls of M5", () => {
+    const o = oracles.find((x) => x.name === "shell-outward")!;
+    const w = expected(o.name, o.oracle);
+    expect([w.faces, w.edges]).toEqual([5, 6]);
+    expect(w.volume).toBeCloseTo(2649.5407, 4);
+    expect(w.area).toBeCloseTo(3641.1059, 4);
+  });
 });

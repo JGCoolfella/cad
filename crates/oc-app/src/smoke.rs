@@ -233,7 +233,7 @@ pub fn corpus_parts(dir: &Path) -> std::io::Result<Vec<(String, String, Value)>>
 /// is not there (`corrected_oracle` in `crates/oc-graph/tests/common/mod.rs`).
 /// Returns the expected body and the body as recorded (for the rounding of its values).
 /// A corrected value also carries the rounding of its correction (114.288 is itself
-/// recorded to 6 figures), in `b["slack"]`.
+/// recorded to 6 figures), in `b["slack"]`. The sharp walls of `shell-outward` (M5) are exact.
 fn expected(name: &str, oracle: &Value) -> Option<(Value, Value)> {
     let last = oracle["steps"].as_array()?.iter().rev().find(|s| s.get("body").is_some())?;
     let recorded = last["body"].clone();
@@ -245,6 +245,14 @@ fn expected(name: &str, oracle: &Value) -> Option<(Value, Value)> {
         b["faces"] = json!(b["faces"].as_u64().unwrap_or(0) - 5);
         b["edges"] = json!(b["edges"].as_u64().unwrap_or(0) - 12);
         b["slack"] = json!({ "volume": 100.0 * 0.0005, "area": 40.0 * 0.0005 });
+    }
+    if name == "shell-outward" {
+        // The walls of a shell meet sharply since M5 (owner decision, section 8); the
+        // TypeScript engine rounds them. A cup of Ø23 x 21.5 around Ø20 x 20.
+        b["volume"] = json!(std::f64::consts::PI * (132.25 * 21.5 - 2000.0));
+        b["area"] = json!(std::f64::consts::PI * 1159.0);
+        b["faces"] = json!(5);
+        b["edges"] = json!(6);
     }
     Some((b, recorded))
 }
