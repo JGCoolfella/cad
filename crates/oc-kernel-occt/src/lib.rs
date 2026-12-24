@@ -373,7 +373,7 @@ impl Kernel for OcctKernel {
         Ok(convert::mesh(&m))
     }
 
-    fn hidden_lines(&self, items: &[HlrItem<'_, Body>], view: &HlrView) -> KResult<Hlr> {
+    fn hidden_lines_of(&self, items: &[HlrItem<'_, Body>], wanted: usize, view: &HlrView) -> KResult<Hlr> {
         let k = OpKind::HiddenLines;
         if !view.exact {
             // HLRBRep_PolyAlgo (Draft quality) comes with H2b.
@@ -396,7 +396,7 @@ impl Kernel for OcctKernel {
         }
         let bodies: Vec<&Body> = items.iter().map(|i| i.body).collect();
         let spec = [view.origin, d, x].concat();
-        let out = ffi::hidden_lines(&list(&bodies), &placements, &spec, view.deflection, view.angular).map_err(|e| convert::error(k, e))?;
+        let out = ffi::hidden_lines(&list(&bodies), wanted, &placements, &spec, view.deflection, view.angular).map_err(|e| convert::error(k, e))?;
         Ok(convert::hlr(&out))
     }
 

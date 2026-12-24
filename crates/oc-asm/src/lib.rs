@@ -12,12 +12,14 @@
 //!   is shown from the cache without being regenerated (lightweight), and its mates use
 //!   the geometry stored with each reference.
 //! - [`evaluate`]: Interference Detection, and occurrence bodies at their placements.
+//! - [`hlr`]: an assembly's drawing views, hidden lines computed in groups at once (H2b).
 //! - [`scale`]: a generated large assembly (10 000 components of 100 parts) for scale tests.
 
 pub mod build;
 pub mod cache;
 pub mod evaluate;
 pub mod geom;
+pub mod hlr;
 pub mod locate;
 pub mod outofcore;
 pub mod parallel;

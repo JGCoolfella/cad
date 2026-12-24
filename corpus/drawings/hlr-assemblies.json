@@ -1,0 +1,230 @@
+{
+  "format": "opencad-hlr-golden",
+  "version": 1,
+  "assemblies": {
+    "bracket-pins": {
+      "front": {
+        "sharp visible": [
+          6,
+          242.832
+        ],
+        "sharp hidden": [
+          14,
+          393.628
+        ],
+        "bounds": [
+          0.0,
+          0.0,
+          60.0,
+          30.0
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          10,
+          183.0
+        ],
+        "sharp hidden": [
+          31,
+          304.0
+        ],
+        "sewn hidden": [
+          2,
+          23.0
+        ],
+        "outline visible": [
+          7,
+          57.0
+        ],
+        "outline hidden": [
+          6,
+          48.0
+        ],
+        "bounds": [
+          0.0,
+          -11.0,
+          60.0,
+          12.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          10,
+          98.0
+        ],
+        "sharp hidden": [
+          34,
+          230.0
+        ],
+        "sewn visible": [
+          2,
+          15.0
+        ],
+        "sewn hidden": [
+          5,
+          47.0
+        ],
+        "outline visible": [
+          5,
+          33.0
+        ],
+        "outline hidden": [
+          9,
+          91.0
+        ],
+        "bounds": [
+          -11.0,
+          0.0,
+          12.0,
+          30.0
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          21,
+          315.721
+        ],
+        "sharp hidden": [
+          31,
+          226.314
+        ],
+        "sewn visible": [
+          2,
+          4.89898
+        ],
+        "sewn hidden": [
+          4,
+          45.7238
+        ],
+        "outline visible": [
+          4,
+          9.79796
+        ],
+        "outline hidden": [
+          8,
+          91.4476
+        ],
+        "bounds": [
+          -5.65685,
+          -27.7609,
+          42.4264,
+          24.4949
+        ]
+      }
+    },
+    "hinge": {
+      "front": {
+        "sharp visible": [
+          11,
+          339.457
+        ],
+        "sharp hidden": [
+          17,
+          474.172
+        ],
+        "bounds": [
+          0.0,
+          0.0,
+          60.0,
+          33.0451
+        ]
+      },
+      "top": {
+        "sharp visible": [
+          13,
+          271.452
+        ],
+        "sharp hidden": [
+          31,
+          379.452
+        ],
+        "sewn visible": [
+          2,
+          9.0
+        ],
+        "sewn hidden": [
+          2,
+          20.0
+        ],
+        "outline visible": [
+          4,
+          18.0
+        ],
+        "outline hidden": [
+          6,
+          56.0
+        ],
+        "bounds": [
+          0.0,
+          -17.0,
+          60.0,
+          6.0
+        ]
+      },
+      "right": {
+        "sharp visible": [
+          14,
+          137.342
+        ],
+        "sharp hidden": [
+          37,
+          271.846
+        ],
+        "sewn visible": [
+          2,
+          9.0
+        ],
+        "sewn hidden": [
+          4,
+          36.0
+        ],
+        "outline visible": [
+          4,
+          18.0
+        ],
+        "outline hidden": [
+          8,
+          72.0
+        ],
+        "bounds": [
+          -17.0,
+          0.0,
+          6.0,
+          33.0451
+        ]
+      },
+      "isometric": {
+        "sharp visible": [
+          27,
+          410.908
+        ],
+        "sharp hidden": [
+          33,
+          275.649
+        ],
+        "sewn visible": [
+          1,
+          2.44949
+        ],
+        "sewn hidden": [
+          4,
+          34.2929
+        ],
+        "outline visible": [
+          2,
+          4.89898
+        ],
+        "outline hidden": [
+          8,
+          68.5857
+        ],
+        "bounds": [
+          -5.65685,
+          -27.7609,
+          42.4264,
+          24.4949
+        ]
+      }
+    }
+  }
+}
