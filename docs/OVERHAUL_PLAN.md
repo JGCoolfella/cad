@@ -6614,3 +6614,54 @@ W1 (the browser on the native engine) comes before phase H (owner, 2026-11-20). 
         line ends without `oc-app`, as Linux has it. To watch for on Linux and macOS: the
         geometry hosts answer on standard output there, not on a pipe of their own (G3d), which
         `a_host_that_prints_to_standard_output_still_answers` tests.
+    - **Result: GitHub's engine run 51577226059 (`b05b4a0`, 24 December), the first whose tests
+      ran.** Clippy passes on all four systems, every test on Windows. Linux and macOS are not
+      shipped; since when their tests fail is unknown.
+
+      | System | Passed | Failed | What |
+      |---|---|---|---|
+      | windows-x64 | 394 | 0 | |
+      | linux-x64 | 379 | 3 | `corpus_assemblies`, `corpus_hidden_lines_match_the_golden`, the printing host |
+      | macos-arm64 | 378 | 5, and 2 programs crashed | the same three; `corpus_assemblies_with_mates_build_the_same_in_parallel` and `…_on_hosts`; `oc-mesh`'s `mesh` and `determinism` (SIGSEGV) |
+      | macos-x64 | 377 | 14 | `corpus_assemblies`, the printing host, 12 renderer tests |
+
+      - `corpus_assemblies`: solved positions differ in their last digits (14.99999999999323
+        against …3232) and the test compares the saved document byte by byte. Hidden lines:
+        `patterns`, isometric, has 109 and 199 sharp segments instead of 107 and 197. Probably
+        other compilers and math libraries; not followed further.
+      - The printing host: as expected above. The two worker tests: 3 processors there, so one
+        worker, and the tests want more than one.
+      - The 12 renderer tests: nothing is drawn on that virtual machine's graphics adapter; all
+        of them pass on macos-arm64. Unproven without an Intel Mac.
+    - **Open: a freeze in both shipped apps, found while looking for the macOS crash.** Meshing a
+      quarter disc or a quarter ring can loop for ever or damage memory. OCCT's Delabella, which
+      triangulates planar faces since E4 (every native release, the browser version since W1f),
+      only `assert`s that a new point sees a face of its hull and that the outline of the faces
+      it sees is one loop. Release builds have no asserts: it then reads below its array, or
+      follows `next` and `sew` pointers that are unset or from an earlier step. It happens when
+      many points lie exactly on one circle, as in a face that is symmetric about its diagonal,
+      where rounding answers "visible or not" inconsistently: in 64-bit arithmetic (Windows) and
+      in the browser's 128-bit.
+      - Outcome: a memory fault, which on Windows OCCT catches (built with `/EHa`), so the body is
+        meshed again with Watson and is right (`revolve` at Image Quality 9 and 10 in
+        `crates/oc-mesh/tests/mesh.rs`); or an endless loop; or a crash. Documents are meshed on
+        the engine thread, without a time limit, so every tab stays at "Rebuilding…".
+      - In the apps (0.12.0): a rectangle 10 high at radius 20, revolved by 90°, its width edited
+        1 mm at a time. The desktop app froze after 70 edits (width 101), the browser version
+        after 132 (width 163); a new part in another tab got no answer either.
+      - With OCCT's own library, 12 such sizes rebuilt in one process: 10 looped for ever after 5
+        to 281 meshes, one crashed, one survived 400.
+      - Share of random sizes that hit it at the default quality, Windows arithmetic: quarter disc
+        14 %, quarter ring 5 % (extruded), rectangle revolved by 90° 7 to 9 % (browser: 1.7 %),
+        square plate with rounded corners 0.1 %. None: revolves by 30, 60, 90.01, 120, 150, 180,
+        270 and 360°, other plates with rounded corners, bent strips, plates with holes, the test
+        parts at the default quality.
+      - Tried outside the repository: a copy of `delabella.cpp` (MIT) that checks the visible
+        region before it changes anything (each outline vertex starts one edge, edges = faces +
+        2) and otherwise gives up, so that Watson takes over as after a caught fault. No fault
+        and no loop in 34,000 meshes with Windows' arithmetic and 20,000 with the browser's;
+        1,659 meshes (test parts, angled parts, plates) byte-identical to OCCT's own, so no
+        expected value changes. As our own subclass of `BRepMesh_CustomBaseMeshAlgo` it leaves
+        OCCT, its source archive and the relink kit unmodified. **Not applied: awaits the owner.**
+      - The macOS crash is very likely the same fault (the same test programs; macOS does not turn
+        it into an exception). The next engine run after the fix shows it.
